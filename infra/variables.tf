@@ -28,6 +28,17 @@ variable "run_minute" {
   default = 0
 }
 
+variable "lesson_hour" {
+  description = "Hour (your time zone) the daily lesson is written; it arrives about 10 minutes later"
+  type        = number
+  default     = 6
+}
+
+variable "lesson_minute" {
+  type    = number
+  default = 30
+}
+
 variable "backup_after_hours" {
   description = "The backup run starts this many hours later, only if the Spot run didn't finish"
   type        = number

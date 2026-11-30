@@ -91,6 +91,24 @@ drafts go to your clipboard). Optional `HUNTER_API_KEY` in `.env`: one email che
 Other commands: `schedule --at 07:30` (daily prepare via macOS launchd), `inbox`, `insights`, `eval-label`,
 `eval`, `status <id> <status>`, `rerender`, `tailor`, `check`. Run any with `--help`.
 
+## A lesson every morning
+
+At 6:30 a.m. (your time zone) AWS writes the day's lesson and emails it to you as a 10-15 page illustrated PDF:
+a 30-day course toward AI engineer and Forward Deployed Engineer roles (`jobagent/learn/curriculum.yaml`). It
+revises skills already on your resume and adds the ones your target postings ask for (RAG, evaluation, tool use,
+MCP, TypeScript/React, Kubernetes, PyTorch, security, system design). Each lesson goes from plain words to the
+technical detail, with diagrams, runnable code, the day's step on one running project (an AI support assistant
+for a fictional customer), exercises with solutions, an interview problem and interview questions.
+
+```bash
+uv run python -m jobagent learn                 # progress
+uv run python -m jobagent learn --preview 5     # write day 5 here and open it (~$0.10; progress unchanged)
+uv run python -m jobagent learn --pause         # or --resume, --restart
+```
+
+Claude writes each lesson in a fixed structure; code checks that the Python parses, that every link is on the
+curriculum's list of checked pages, and the length. A missed morning is retried the next day; no day is skipped.
+
 ## Running in AWS (optional)
 
 The daily `prepare` can run unattended in AWS while `apply` stays on your Mac:

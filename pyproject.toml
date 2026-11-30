@@ -17,6 +17,7 @@ dependencies = [
     "google-api-python-client>=2.202.0",
     "google-auth-oauthlib>=1.5.0",
     "boto3[crt]>=1.44.5",
+    "markdown-it-py>=3",
 ]
 
 [dependency-groups]

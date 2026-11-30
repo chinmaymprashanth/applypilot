@@ -160,6 +160,28 @@ class Store:
     def put_text(self, key: str, text: str) -> None:
         self.s3.put_object(Bucket=self.bucket, Key=key, Body=text.encode(), ContentType="text/plain; charset=utf-8")
 
+    def put_bytes(self, key: str, data: bytes, content_type: str = "application/octet-stream") -> None:
+        self.s3.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
+
+    def get_bytes(self, key: str) -> bytes | None:
+        try:
+            return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except Exception as e:  # noqa: BLE001
+            if _status(e) == 404 or "NoSuchKey" in str(e):
+                return None
+            raise
+
+    def read_member(self, name: str) -> bytes | None:
+        """One file (e.g. master_resume.yaml) from the data archive, read as a stream: nothing else is unpacked."""
+        if self.remote_head()[0] is None:
+            return None
+        body = self.s3.get_object(Bucket=self.bucket, Key=STATE_KEY)["Body"]
+        with tarfile.open(fileobj=body, mode="r|gz") as tar:
+            for m in tar:
+                if m.name == name and m.isfile():
+                    return tar.extractfile(m).read()
+        return None
+
     def exists(self, key: str) -> bool:
         try:
             self.s3.head_object(Bucket=self.bucket, Key=key)
