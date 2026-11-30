@@ -19,7 +19,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 CURRICULUM = Path(__file__).with_name("curriculum.yaml")
-MIN_WORDS, MAX_WORDS = 3200, 7500   # about 10-15 pages with the diagrams and code
+MIN_WORDS, MAX_WORDS = 2600, 4800   # about 10-15 pages with the diagrams, code and the career corner
 
 
 # ---- the curriculum -----------------------------------------------------------------------------------------------
@@ -84,7 +84,7 @@ class Exercise(BaseModel):
     level: str = Field(description="basic, intermediate or advanced")
     question: str
     hint: str
-    solution: str = Field(description="a worked solution; code in Markdown fences if needed")
+    solution: str = Field(description="a worked solution under 120 words; code in Markdown fences if needed")
 
 
 class Interview(BaseModel):
@@ -97,7 +97,7 @@ class Interview(BaseModel):
 
 class QA(BaseModel):
     question: str
-    answer: str = Field(description="a strong 3-5 sentence answer")
+    answer: str = Field(description="a strong 2-4 sentence answer")
 
 
 class Term(BaseModel):
@@ -108,6 +108,16 @@ class Term(BaseModel):
 class Link(BaseModel):
     title: str
     url: str
+
+
+class Career(BaseModel):
+    role: str = Field(description="the day's role spotlight")
+    day_in_the_role: str = Field(description="under 90 words: a normal day, concretely (who they talk to, what they ship)")
+    why_ai_cant_replace_it: str = Field(description="under 90 words, honest: what stays human, what AI will take over")
+    how_today_is_used: str = Field(description="under 60 words: how today's skill shows up in this role")
+    internship_angle: str = Field(description="under 90 words: how a student gets a summer internship near this role: "
+                                              "titles to search, what interviews test, one concrete step this week")
+    ask_yourself: str = Field(description="one reflection question to discover whether you'd enjoy this work")
 
 
 class Lesson(BaseModel):
@@ -127,6 +137,7 @@ class Lesson(BaseModel):
     glossary: list[Term] = Field(description="6-10 terms")
     further_reading: list[Link] = Field(description="2-4 links, ONLY from the allowed list")
     tomorrow: str = Field(description="one sentence teasing tomorrow's topic")
+    career_corner: Career
 
 
 # ---- what Claude actually fills in: two smaller parts (one big schema is too complex for strict outputs) --------
@@ -147,33 +158,34 @@ class Snippet(BaseModel):
 class Part(BaseModel):
     heading: str
     level: str = Field(description="basic, intermediate or advanced")
-    text: str = Field(description="the teaching text, Markdown paragraphs and lists; plain words before jargon")
-    analogy: str = Field(description="an everyday comparison, or empty")
-    try_it: str = Field(description="a 2-minute thing to try right now, or empty")
+    text: str = Field(description="the teaching text, 150-300 words, Markdown paragraphs and lists; plain words first")
+    analogy: str = Field(description="an everyday comparison in 1-2 sentences, or empty")
+    try_it: str = Field(description="a 2-minute thing to try right now, 1-2 sentences, or empty")
 
 
 class LearnPart(BaseModel):
     title: str
     subtitle: str = Field(description="one sentence: what you'll be able to do after today")
-    why_it_matters: str = Field(description="1-2 paragraphs: why AI / FDE teams care, tied to the reader's goal")
-    you_already_know: str = Field(description="what from the reader's own record this builds on (only facts given)")
-    sections: list[Part] = Field(description="5-8 sections, from basic to advanced")
-    pictures: list[Pic] = Field(description="3-5 diagrams, each attached to a section")
-    snippets: list[Snippet] = Field(description="2-4 code examples, each attached to a section")
-    recap: list[str] = Field(description="5-7 one-line takeaways")
-    glossary: list[Term] = Field(description="6-10 terms")
+    why_it_matters: str = Field(description="one paragraph, under 120 words, tied to the reader's two goals")
+    you_already_know: str = Field(description="under 90 words: what from the reader's record this builds on (only facts given)")
+    sections: list[Part] = Field(description="exactly 5 or 6 sections, from basic to advanced")
+    pictures: list[Pic] = Field(description="3-4 diagrams, each attached to a section")
+    snippets: list[Snippet] = Field(description="2-3 code examples, each attached to a section, under 30 lines each")
+    recap: list[str] = Field(description="5 one-line takeaways")
+    glossary: list[Term] = Field(description="6-8 terms")
     further_reading: list[Link] = Field(description="2-4 links, ONLY from the allowed list")
     tomorrow: str = Field(description="one sentence teasing tomorrow's topic")
 
 
 class PracticePart(BaseModel):
     project_goal: str = Field(description="today's step on Brightline Support Copilot, one sentence")
-    project_steps: list[str] = Field(description="4-8 build steps")
-    project_code: list[Code] = Field(description="1-3 files for today's step")
+    project_steps: list[str] = Field(description="4-6 build steps, one sentence each")
+    project_code: list[Code] = Field(description="1-2 files for today's step, under 40 lines each")
     project_check: str = Field(description="how to tell it works: a command and the expected output")
     exercises: list[Exercise] = Field(description="exactly 4: 2 basic, 1 intermediate, 1 advanced")
     interview: Interview
-    interview_questions: list[QA] = Field(description="3 questions an interviewer would ask about today's topic")
+    interview_questions: list[QA] = Field(description="2-3 questions an interviewer would ask about today's topic")
+    career_corner: Career
 
 
 def assemble(learn: LearnPart, practice: PracticePart) -> Lesson:
@@ -192,9 +204,13 @@ def assemble(learn: LearnPart, practice: PracticePart) -> Lesson:
                   **practice.model_dump())
 
 
-SYSTEM = """You are a patient, excellent teacher writing one day of a 30-day course that takes a junior engineer
-toward AI engineer and Forward Deployed Engineer roles (engineers who work with customers and ship AI that works
-on the customer's real data). The reader will read your lesson as a 10-15 page PDF at 7 a.m. with coffee.
+SYSTEM = """You are a patient, excellent teacher, a senior engineer who knows the whole tech field, and an honest
+career coach, writing one day of a 30-day course. The reader will read your lesson as a 10-15 page PDF at 7 a.m.
+with coffee. The course has two goals:
+1. INTERNSHIP: {internship}
+2. CAREER: {career}
+Make the reader enjoy learning: curiosity, real examples, small wins. Be honest about what AI will and won't
+automate; never hype.
 
 How to teach:
 - Start each idea in plain words a beginner understands, then add the technical detail and the jargon. Sections
@@ -205,10 +221,13 @@ How to teach:
 - Code must be correct, complete and runnable where possible (Python 3.12). Prefer the standard library, FastAPI,
   Pydantic, psycopg, the anthropic SDK, pytest. No secrets in code: read keys from environment variables.
 - Use diagrams where a picture helps (at least 3 in the lesson), and keep them simple.
+- career_corner spotlights the day's role (plan.role): concrete and honest, with trade-offs, and an internship
+  angle for a student looking for summer 2027 internships. Never claim salaries or statistics you can't support.
 - "you_already_know" uses ONLY facts from the reader's RECORD below; never invent experience.
 - further_reading: only URLs from ALLOWED LINKS, copied exactly.
 - The lesson is written in two parts: LEARN (the teaching) and PRACTICE (the build step, exercises and interview
-  prep). Write only the part asked for. Length: LEARN about 2,500-3,500 words; PRACTICE about 1,500-2,000 words.
+  prep, career corner). Write only the part asked for. Length: LEARN about 1,700-2,200 words; PRACTICE about
+  1,000-1,300 words. The whole lesson must fit 10-15 pages, so be concise: no repetition between sections.
 
 READER'S RECORD:
 {record}
@@ -223,7 +242,18 @@ Call = Callable[[str, str, type], BaseModel]  # (system, content, schema) -> fil
 
 
 def words(lesson: Lesson) -> int:
-    return len(re.findall(r"\w+", lesson.model_dump_json()))
+    """Words of lesson text (not the field names)."""
+    def texts(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from texts(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from texts(x)
+
+    return sum(len(re.findall(r"\w+", t)) for t in texts(lesson.model_dump()))
 
 
 LEVELS = ("basic", "intermediate", "advanced")
@@ -283,8 +313,10 @@ class LessonWriter:
         self.curriculum = curriculum or load_curriculum()
         self.allowed = set(self.curriculum.get("allowed_links") or [])
         project = self.curriculum["project"]
+        goals = self.curriculum.get("goals") or {}
         self.system = SYSTEM.format(record=record, project=f"{project['name']}: {project['customer']}",
-                                    links="\n".join(sorted(self.allowed)))
+                                    links="\n".join(sorted(self.allowed)), internship=goals.get("internship", ""),
+                                    career=goals.get("career", ""))
 
     def write(self, day: int) -> Lesson:
         plan = day_plan(self.curriculum, day)

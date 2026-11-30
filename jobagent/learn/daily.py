@@ -52,7 +52,8 @@ Day {day} of {total} · about {reading_minutes(lesson)} minutes</p>
 <div style="background:#e5e7eb;border-radius:6px;height:8px;overflow:hidden"><div style="background:#6d28d9;height:8px;width:{round(100 * day / total)}%"></div></div>
 <p style="font-weight:700;margin:18px 0 4px">Today you'll learn</p><ul style="margin:0 0 12px">{topics}</ul>
 <p style="font-weight:700;margin:0 0 4px">Today you'll build</p><p style="margin:0 0 12px">{_esc(lesson.project_goal)}</p>
-<p style="font-weight:700;margin:0 0 4px">Interview pattern</p><p style="margin:0 0 16px">{_esc(lesson.interview.pattern)}</p>
+<p style="font-weight:700;margin:0 0 4px">Interview pattern</p><p style="margin:0 0 12px">{_esc(lesson.interview.pattern)}</p>
+<p style="font-weight:700;margin:0 0 4px">Role spotlight</p><p style="margin:0 0 16px">{_esc(lesson.career_corner.role)}</p>
 <p>The full lesson, with diagrams, code, exercises and solutions, is the attached PDF.</p>
 <p style="color:#64748b;font-size:12px">From ApplyPilot · {today.isoformat()}</p></div>""", subtype="html")
     msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"Day_{day:02d}_{_slug(lesson.title)}.pdf")

@@ -94,11 +94,13 @@ Other commands: `schedule --at 07:30` (daily prepare via macOS launchd), `inbox`
 ## A lesson every morning
 
 At 6:30 a.m. (your time zone) AWS writes the day's lesson and emails it to you as a 10-15 page illustrated PDF:
-a 30-day course toward AI engineer and Forward Deployed Engineer roles (`jobagent/learn/curriculum.yaml`). It
-revises skills already on your resume and adds the ones your target postings ask for (RAG, evaluation, tool use,
-MCP, TypeScript/React, Kubernetes, PyTorch, security, system design). Each lesson goes from plain words to the
-technical detail, with diagrams, runnable code, the day's step on one running project (an AI support assistant
-for a fictional customer), exercises with solutions, an interview problem and interview questions.
+a 30-day course (`jobagent/learn/curriculum.yaml`) with two goals: a summer 2027 internship, and a full-time job
+AI is unlikely to replace that you enjoy. It revises skills already on your resume and adds the ones your target
+postings ask for (RAG, evaluation, tool use, MCP, TypeScript/React, Kubernetes, PyTorch, security, system design).
+Each lesson goes from plain words to the technical detail, with diagrams, runnable code, the day's step on one
+running project (an AI support assistant for a fictional customer), exercises with solutions, an interview
+problem, interview questions, and a Career corner: one role spotlighted each day (what the day looks like, why AI
+won't replace it, how to get an internship near it), so by day 30 you know which roles you like.
 
 ```bash
 uv run python -m jobagent learn                 # progress

@@ -2,13 +2,13 @@
 <html><head><meta charset="utf-8"><title>Day {{ day }}: {{ l.title }}</title>
 <style>
 {{ fonts_css }}
-@page { size: Letter; margin: 0.6in 0.65in 0.7in;
+@page { size: Letter; margin: 0.55in 0.6in 0.65in;
   @bottom-left { content: "{{ footer }}"; font: 8.5pt 'Source Sans 3', sans-serif; color: #64748b; }
   @bottom-right { content: counter(page) " / " counter(pages); font: 8.5pt 'Source Sans 3', sans-serif; color: #64748b; } }
 @page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
 :root { --ink:#0f172a; --muted:#475569; --accent:#6d28d9; --soft:#f5f3ff; }
 * { box-sizing: border-box; }
-body { font-family: 'Source Sans 3', Helvetica, Arial, sans-serif; color: var(--ink); font-size: 11.5pt; line-height: 1.55; margin: 0; }
+body { font-family: 'Source Sans 3', Helvetica, Arial, sans-serif; color: var(--ink); font-size: 11pt; line-height: 1.5; margin: 0; }
 h1, h2, h3 { line-height: 1.2; margin: 0; }
 p { margin: 0 0 0.55em; }
 ul, ol { margin: 0.2em 0 0.7em; padding-left: 1.3em; }
@@ -43,7 +43,8 @@ section.lesson h3 { font-size: 15.5pt; margin: 0 0 0.08in; }
 .fig { margin: 0.14in 0; text-align: center; page-break-inside: avoid; }
 .fig svg { width: 100%; height: auto; }
 .fig figcaption { font-size: 9.5pt; color: var(--muted); margin-top: 4px; }
-.code { page-break-inside: avoid; margin: 0.12in 0; }
+.code { margin: 0.12in 0; }
+.code .file { break-after: avoid; }
 .code .file { background: #1e293b; color: #cbd5e1; font: 600 9pt Menlo, monospace; padding: 5px 12px; border-radius: 10px 10px 0 0; }
 .code pre { background: #0f172a; color: #e2e8f0; margin: 0; padding: 10px 12px; border-radius: 0 0 10px 10px; font: 8.8pt/1.45 Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .code .file + pre { border-radius: 0 0 10px 10px; } .code pre.solo { border-radius: 10px; }
@@ -52,7 +53,7 @@ table.compare { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
 table.compare th { background: var(--accent); color: white; text-align: left; padding: 6px 8px; }
 table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-align: top; }
 .steps li { margin: 0.3em 0; }
-.ex { border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 10px 14px; margin: 0.12in 0; page-break-inside: avoid; }
+.ex { border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 10px 14px; margin: 0.12in 0; }
 .ex .lv { font-size: 9pt; font-weight: 700; color: var(--muted); }
 .hint { color: var(--muted); font-size: 10pt; }
 .qa { margin: 0.1in 0; page-break-inside: avoid; } .qa .q { font-weight: 700; }
@@ -70,14 +71,15 @@ table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-
   <div class="sub">{{ l.subtitle }}</div>
   <div class="progress">
     <div class="bar"><div style="width: {{ (100 * day / total)|round(0) }}%"></div></div>
-    <small>{{ day }} of {{ total }} days · toward AI engineer and Forward Deployed Engineer roles</small>
+    <small>{{ day }} of {{ total }} days · toward a summer internship and a job AI can't replace</small>
   </div>
   <div><span class="tag {{ plan.kind }}">{{ "Revise and deepen" if plan.kind == "revise" else "New skill" }}</span>
     {% for g in plan.gaps[:4] %}<span class="tag" style="background:#f1f5f9;color:#334155">{{ g }}</span>{% endfor %}</div>
   <div class="cards">
     <div class="card"><h3>Today you'll learn</h3><ul>{% for s in l.sections %}<li>{{ s.heading }}</li>{% endfor %}</ul></div>
     <div class="card"><h3>Today you'll build</h3><p>{{ l.project_goal }}</p>
-      <h3 style="margin-top:10px">Interview pattern</h3><p>{{ l.interview.pattern }}</p></div>
+      <h3 style="margin-top:10px">Interview pattern</h3><p>{{ l.interview.pattern }}</p>
+      <h3 style="margin-top:10px">Role spotlight</h3><p>{{ l.career_corner.role }}</p></div>
   </div>
   <div class="box why" style="margin-top:0.2in"><b class="t">Why it matters</b>{{ md(l.why_it_matters) }}</div>
 </section>
@@ -105,7 +107,7 @@ table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-
   {% if c.walkthrough %}<ol>{% for w in c.walkthrough %}<li>{{ w }}</li>{% endfor %}</ol>{% endif %}</div>{% endfor %}
 <div class="box tryit"><b class="t">Check that it works</b>{{ md(l.project_check) }}</div>
 
-<h2 class="part part-break">Practice</h2>
+<h2 class="part" style="margin-top:0.3in">Practice</h2>
 {% for e in l.exercises %}<div class="ex"><div class="lv">Exercise {{ loop.index }} · {{ level[e.level] }}</div>{{ md(e.question) }}
   <div class="hint">Hint: {{ e.hint }}</div></div>{% endfor %}
 
@@ -118,7 +120,16 @@ table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-
 <h3 style="margin-top:0.2in">Questions an interviewer might ask</h3>
 {% for q in l.interview_questions %}<div class="qa"><div class="q">{{ q.question }}</div>{{ md(q.answer) }}</div>{% endfor %}
 
-<h2 class="part part-break">Recap</h2>
+<h2 class="part" style="margin-top:0.3in">Career corner: {{ l.career_corner.role }}</h2>
+<div class="cards" style="grid-template-columns:1fr">
+  <div class="card"><h3>A day in the role</h3>{{ md(l.career_corner.day_in_the_role) }}</div>
+  <div class="card"><h3>Why AI won't replace it</h3>{{ md(l.career_corner.why_ai_cant_replace_it) }}</div>
+  <div class="card"><h3>How today's skill is used</h3>{{ md(l.career_corner.how_today_is_used) }}</div>
+  <div class="card" style="background:#e8f0fe;border-color:#bfdbfe"><h3>Your summer internship</h3>{{ md(l.career_corner.internship_angle) }}</div>
+</div>
+<div class="box why"><b class="t">Ask yourself</b>{{ md(l.career_corner.ask_yourself) }}</div>
+
+<h2 class="part" style="margin-top:0.3in">Recap</h2>
 <ul class="recap">{% for r in l.recap %}<li>{{ r }}</li>{% endfor %}</ul>
 <h3 style="margin:0.15in 0 0.08in">Glossary</h3>
 <div class="gloss">{% for t in l.glossary %}<b>{{ t.term }}</b><span>{{ t.meaning }}</span>{% endfor %}</div>

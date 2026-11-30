@@ -1,11 +1,24 @@
-# 30 days toward AI engineer / Forward Deployed Engineer (FDE) roles: the jobs where an engineer sits with a
-# customer, understands their mess, and ships AI that works on it. Hard to automate: they need judgement,
-# integration and trust, not just code.
+# A 30-day course with two goals:
+#   1. A summer 2027 internship (software, AI/ML or data): intern interviews are coding problems plus talking
+#      through a project, so every lesson has an interview problem and internship tips.
+#   2. A full-time job AI can't replace, and that you enjoy. AI writes more and more code; what stays human is
+#      judgement, ownership, working with customers and responsibility for systems that must not fail. Each day
+#      spotlights one such role (the "role" field), so by day 30 you've seen ~20 and know which ones you like.
 #
 # Each day: revise (skills already on your resume, made interview-sharp) or new (gaps from your postings).
 # One application grows all month: "Brightline Support Copilot", an AI assistant you build for a fictional
 # customer, Brightline Bikes (a chain of bike shops with help docs, an orders database and a support inbox).
 # Every lesson adds one working piece to it. dsa: the day's interview-problem pattern.
+
+goals:
+  internship: >-
+    A summer 2027 internship in software, AI/ML or data engineering (the reader starts an MS in CS at UMass
+    Amherst in February 2027, so internship and co-op postings for students apply). Interviews: online
+    assessments, coding rounds (data structures and algorithms), and talking through a project.
+  career: >-
+    A full-time role that AI is unlikely to replace and that the reader enjoys: roles where an engineer owns
+    outcomes, exercises judgement, works with people or customers, or is responsible for reliability, security
+    or quality. Don't push one role; show the options honestly, including trade-offs.
 
 project:
   name: Brightline Support Copilot
@@ -17,11 +30,12 @@ project:
 days:
   - day: 1
     kind: new
-    title: What a Forward Deployed Engineer does, and why AI can't replace it
-    concepts: [the FDE role (customer-facing engineer who ships), discovery questions, scoping a first version, success metrics, why judgement and integration are hard to automate]
+    title: Jobs AI can't replace, and finding the one you'll enjoy
+    concepts: [what AI automates well and what it can't (judgement, ownership, customers, accountability), a map of AI-resilient engineering roles, the summer 2027 internship timeline, the forward-deployed mindset (discovery, scoping, success metrics) that helps in every role]
     project: Write Brightline's one-page scoping doc (problem, users, data, success metric, risks); create the project folder with uv and git.
     gaps: [communication, documentation]
     dsa: arrays and hashing
+    role: "a map of AI-resilient roles (overview)"
     resources: [https://www.palantir.com/careers/, https://www.anthropic.com/engineering/building-effective-agents]
 
   - day: 2
@@ -31,6 +45,7 @@ days:
     project: Load Brightline's sample support tickets (CSV) into typed Pydantic models, with tests for bad rows.
     gaps: [python depth, testing]
     dsa: two pointers
+    role: "Backend software engineer"
     resources: [https://docs.python.org/3/tutorial/, https://docs.pydantic.dev/latest/, https://docs.pytest.org/en/stable/getting-started.html]
 
   - day: 3
@@ -40,6 +55,7 @@ days:
     project: Create the orders and tickets tables in PostgreSQL and answer "which products cause the most tickets?" in SQL.
     gaps: [mysql, data modeling]
     dsa: sliding window
+    role: "Data engineer"
     resources: [https://sqlbolt.com/, https://www.postgresql.org/docs/current/tutorial.html]
 
   - day: 4
@@ -49,6 +65,7 @@ days:
     project: Build the Brightline API - GET /orders/{id}, GET /tickets, POST /tickets/search - with tests.
     gaps: [rest apis]
     dsa: stack
+    role: "Backend / API engineer"
     resources: [https://fastapi.tiangolo.com/tutorial/]
 
   - day: 5
@@ -58,6 +75,7 @@ days:
     project: Open a pull request for the API with a clear description; write the README and the first decision record ("why PostgreSQL").
     gaps: [code reviews, documentation, technical documentation]
     dsa: binary search
+    role: "Software engineering intern (what interns actually do)"
     resources: [https://google.github.io/eng-practices/review/]
 
   - day: 6
@@ -67,6 +85,7 @@ days:
     project: A shell script that loads the day's tickets, plus a cron entry; find a failing request in the logs with grep.
     gaps: [linux, operating systems]
     dsa: linked lists
+    role: "Site reliability engineer (SRE)"
     resources: [https://missing.csail.mit.edu/, https://jvns.ca/blog/2017/03/26/bash-quirks/]
 
   - day: 7
@@ -76,6 +95,7 @@ days:
     project: Record a 3-minute demo plan of the API for Brightline's support manager; write the weekly update.
     gaps: [communication, customer-facing]
     dsa: review of arrays, two pointers, sliding window
+    role: "Solutions engineer"
     resources: [https://google.github.io/eng-practices/review/]
 
   - day: 8
@@ -85,6 +105,7 @@ days:
     project: Call Claude from Python to summarise one support ticket; measure tokens, time and cost.
     gaps: [llm fundamentals]
     dsa: trees and breadth-first search
+    role: "AI engineer"
     resources: [https://huggingface.co/learn/llm-course, https://github.com/anthropics/courses]
 
   - day: 9
@@ -94,6 +115,7 @@ days:
     project: A ticket triage step - category, urgency and order id as validated JSON - with tests on 20 tickets.
     gaps: [prompt engineering]
     dsa: trees and depth-first search
+    role: "AI engineer (LLM applications)"
     resources: [https://docs.anthropic.com/en/docs/build-with-claude/structured-outputs, https://docs.pydantic.dev/latest/]
 
   - day: 10
@@ -103,6 +125,7 @@ days:
     project: Give the assistant a get_order tool backed by your API; it answers "where is my order 1042?" correctly.
     gaps: [function calling, ai agents]
     dsa: heaps and top-k
+    role: "Forward deployed engineer"
     resources: [https://docs.anthropic.com/en/docs/build-with-claude/tool-use]
 
   - day: 11
@@ -112,6 +135,7 @@ days:
     project: Chunk and embed Brightline's help articles into pgvector; search "how do I return a bike?".
     gaps: [vector database, rag]
     dsa: heaps (k closest points)
+    role: "ML engineer (search and retrieval)"
     resources: [https://github.com/pgvector/pgvector, https://huggingface.co/learn/llm-course]
 
   - day: 12
@@ -121,6 +145,7 @@ days:
     project: The assistant answers policy questions only from retrieved articles, with citations, and says when it doesn't know.
     gaps: [rag]
     dsa: backtracking basics
+    role: "AI product engineer"
     resources: [https://www.deeplearning.ai/short-courses/, https://github.com/pgvector/pgvector]
 
   - day: 13
@@ -130,6 +155,7 @@ days:
     project: An eval set of 30 questions with expected sources; a script that scores triage and RAG and fails CI if quality drops.
     gaps: [evaluation, responsible ai]
     dsa: graphs and breadth-first search
+    role: "AI evaluation engineer / applied scientist"
     resources: [https://docs.anthropic.com/en/docs/test-and-evaluate/develop-tests]
 
   - day: 14
@@ -139,6 +165,7 @@ days:
     project: A one-page quality report for Brightline from your eval numbers, with a pilot plan.
     gaps: [communication, documentation]
     dsa: review of trees, heaps, graphs
+    role: "Forward deployed engineer (customer delivery)"
     resources: [https://docs.anthropic.com/en/docs/test-and-evaluate/develop-tests]
 
   - day: 15
@@ -148,6 +175,7 @@ days:
     project: A graph - triage, then look up the order, then retrieve policy, then draft a reply that waits for staff approval.
     gaps: [langgraph, ai agents]
     dsa: graphs - depth-first search and topological order
+    role: "AI agent engineer"
     resources: [https://langchain-ai.github.io/langgraph/, https://www.anthropic.com/engineering/building-effective-agents]
 
   - day: 16
@@ -157,6 +185,7 @@ days:
     project: An MCP server exposing Brightline's order lookup and help search, used from an AI client.
     gaps: [mcp, integrations]
     dsa: intervals
+    role: "Developer tools and platform engineer"
     resources: [https://modelcontextprotocol.io/]
 
   - day: 17
@@ -166,6 +195,7 @@ days:
     project: A typed TypeScript client for the Brightline API.
     gaps: [typescript, javascript]
     dsa: dynamic programming - the idea
+    role: "Full-stack engineer"
     resources: [https://www.typescriptlang.org/docs/handbook/intro.html]
 
   - day: 18
@@ -175,6 +205,7 @@ days:
     project: The support-staff screen - ticket list, the AI draft, Approve and Edit buttons.
     gaps: [react, html, css]
     dsa: dynamic programming - 1-D problems
+    role: "Product-minded front-end engineer"
     resources: [https://react.dev/learn, https://fullstackopen.com/en/]
 
   - day: 19
@@ -184,6 +215,7 @@ days:
     project: docker compose up runs the whole Copilot locally.
     gaps: [docker, containers]
     dsa: dynamic programming - 2-D grid
+    role: "Platform engineer"
     resources: [https://docs.docker.com/get-started/, https://docs.docker.com/compose/gettingstarted/]
 
   - day: 20
@@ -193,6 +225,7 @@ days:
     project: Deploy the API and UI to a local kind cluster with two replicas and a health check.
     gaps: [kubernetes]
     dsa: grids and breadth-first search
+    role: "ML infrastructure engineer"
     resources: [https://kubernetes.io/docs/tutorials/kubernetes-basics/, https://kind.sigs.k8s.io/]
 
   - day: 21
@@ -202,6 +235,7 @@ days:
     project: Run a full demo of the Copilot end to end and write three improvement tickets from it.
     gaps: [communication, customer-facing]
     dsa: review of graphs and dynamic programming
+    role: "Developer advocate (DevRel)"
     resources: [https://react.dev/learn]
 
   - day: 22
@@ -211,6 +245,7 @@ days:
     project: A Terraform plan to run the Copilot on AWS, and a table of the Azure and GCP equivalents.
     gaps: [aws, azure, gcp, cloud platforms]
     dsa: greedy algorithms
+    role: "Cloud / solutions architect"
     resources: [https://developer.hashicorp.com/terraform/tutorials/aws-get-started, https://learn.microsoft.com/en-us/azure/architecture/aws-professional/, https://cloud.google.com/docs/get-started/aws-azure-gcp-service-comparison]
 
   - day: 23
@@ -220,6 +255,7 @@ days:
     project: Add request ids, structured logs and a cost-per-ticket metric; find the slowest step.
     gaps: [observability, monitoring]
     dsa: intervals and sorting
+    role: "Site reliability engineer for AI systems"
     resources: [https://opentelemetry.io/docs/what-is-opentelemetry/]
 
   - day: 24
@@ -229,6 +265,7 @@ days:
     project: Redact customer emails and phone numbers before the model sees them; tests that a malicious ticket can't trigger a tool.
     gaps: [security, responsible ai]
     dsa: string problems
+    role: "Security engineer (AI security)"
     resources: [https://genai.owasp.org/llm-top-10/]
 
   - day: 25
@@ -238,6 +275,7 @@ days:
     project: A nightly job that syncs new tickets from Brightline's helpdesk export, safely re-runnable.
     gaps: [etl, data pipelines, airflow]
     dsa: hashing review
+    role: "Data engineer (integrations)"
     resources: [https://github.com/DataTalksClub/data-engineering-zoomcamp]
 
   - day: 26
@@ -247,6 +285,7 @@ days:
     project: Train a small classifier that predicts ticket urgency from text, using your labelled tickets.
     gaps: [pytorch, deep learning]
     dsa: binary search on the answer
+    role: "ML engineer"
     resources: [https://pytorch.org/tutorials/beginner/basics/intro.html, https://course.fast.ai/]
 
   - day: 27
@@ -256,6 +295,7 @@ days:
     project: Compare your PyTorch classifier with the LLM triage on the same eval set; write the recommendation for Brightline.
     gaps: [machine learning, evaluation]
     dsa: dynamic programming review
+    role: "Applied ML engineer and technical product manager"
     resources: [https://huggingface.co/learn/llm-course, https://pytorch.org/tutorials/beginner/basics/intro.html]
 
   - day: 28
@@ -265,15 +305,17 @@ days:
     project: A design doc for running the Copilot for all 12 shops at peak season.
     gaps: [system design, distributed systems]
     dsa: design an LRU cache
+    role: "Senior / staff engineer path (system design)"
     resources: [https://www.anthropic.com/engineering/building-effective-agents]
 
   - day: 29
     kind: new
-    title: The FDE and AI-engineer interview
-    concepts: [customer case interviews, debugging rounds, take-home projects, behavioural stories with STAR, questions to ask them]
+    title: Interviews - the summer internship and the full-time job
+    concepts: [online assessments and coding rounds, talking through a project, behavioural stories with STAR, customer case and debugging rounds for AI and forward-deployed roles, questions to ask them]
     project: Write your three STAR stories (an IBM incident, ApplyPilot, the Copilot) and a 2-minute Copilot walkthrough.
     gaps: [communication, interviews]
     dsa: mixed practice
+    role: "Internship candidate: how the hiring process works"
     resources: [https://www.techinterviewhandbook.org/]
 
   - day: 30
@@ -283,6 +325,7 @@ days:
     project: Final polish, README with diagrams, a blog post, and the outreach message that links to it.
     gaps: [documentation, open source]
     dsa: a timed mock interview
+    role: "Choosing: which roles you liked, and next steps"
     resources: [https://goodfirstissue.dev/, https://www.techinterviewhandbook.org/]
 
 # Links a lesson may cite (all checked on 30 November 2026). Anything else a lesson suggests is dropped.

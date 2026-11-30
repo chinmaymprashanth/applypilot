@@ -9,7 +9,7 @@ import pytest
 from pypdf import PdfReader
 
 from jobagent.learn import daily
-from jobagent.learn.lesson import (MIN_WORDS, Code, Diagram, Exercise, Interview, LearnPart, Lesson, LessonWriter,
+from jobagent.learn.lesson import (MIN_WORDS, Career, Code, Diagram, Exercise, Interview, LearnPart, Lesson, LessonWriter,
                                    Link, Message, Node, Part, PracticePart, Pic, QA, Section, Snippet, Term, assemble,
                                    check, load_curriculum, words)
 from jobagent.learn.render import diagram_html, md, render_pdf
@@ -18,7 +18,7 @@ CUR = load_curriculum()
 ALLOWED = set(CUR["allowed_links"])
 PARA = ("An embedding turns a piece of text into a list of numbers, so that texts with similar meaning end up "
         "close together. That lets you search by meaning instead of exact words, which is what support staff need "
-        "when a customer writes 'my bike wobbles' and the article says 'wheel alignment'. ") * 10
+        "when a customer writes 'my bike wobbles' and the article says 'wheel alignment'. ") * 9
 
 
 def lesson(**over) -> Lesson:
@@ -54,7 +54,12 @@ def lesson(**over) -> Lesson:
         glossary=[Term(term="Vector", meaning="A list of numbers.")] * 6,
         further_reading=[Link(title="pgvector", url="https://github.com/pgvector/pgvector"),
                          Link(title="Made up", url="https://example.com/fake")],
-        tomorrow="RAG: answers grounded in documents.")
+        tomorrow="RAG: answers grounded in documents.",
+        career_corner=Career(role="ML engineer (search and retrieval)", day_in_the_role="Tunes search quality.",
+                             why_ai_cant_replace_it="Someone owns relevance for real users.",
+                             how_today_is_used="Embeddings power search.",
+                             internship_angle="Search for 'machine learning intern'.",
+                             ask_yourself="Do you enjoy measuring quality?"))
     base.update(over)
     return Lesson(**base)
 
@@ -70,7 +75,7 @@ def split(l: Lesson) -> tuple[LearnPart, PracticePart]:
                           walkthrough=s.code.walkthrough) for i, s in enumerate(l.sections, 1) if s.code],
         recap=l.recap, glossary=l.glossary, further_reading=l.further_reading, tomorrow=l.tomorrow)
     practice = PracticePart(**l.model_dump(include={"project_goal", "project_steps", "project_code", "project_check",
-                                                     "exercises", "interview", "interview_questions"}))
+                                                     "exercises", "interview", "interview_questions", "career_corner"}))
     return learn, practice
 
 
@@ -97,7 +102,9 @@ def test_curriculum_has_30_ordered_days_with_checked_links():
         assert d["kind"] in ("revise", "new") and d["title"] and d["concepts"] and d["project"] and d["dsa"]
         assert set(d["resources"]) <= ALLOWED, d["day"]
     titles = " ".join(d["title"].lower() for d in days)
-    for topic in ("forward deployed", "rag", "evaluat", "tool use", "mcp", "kubernetes", "pytorch", "react",
+    assert all(d.get("role") for d in days) and len({d["role"] for d in days}) >= 20  # many roles to compare
+    assert {"internship", "career"} <= set(CUR["goals"])
+    for topic in ("internship", "rag", "evaluat", "tool use", "mcp", "kubernetes", "pytorch", "react",
                   "typescript", "security", "sql", "python"):
         assert topic in titles, topic
 
@@ -134,6 +141,7 @@ def test_python_that_does_not_parse_rewrites_only_that_part_and_links_stay_on_th
     assert [x.url for x in l.further_reading] == ["https://github.com/pgvector/pgvector"]  # the made-up URL dropped
     w = LessonWriter(fake(lesson()), "RECORD", CUR)
     assert "Brightline" in w.system and "RECORD" in w.system
+    assert "summer 2027 internship" in w.system and "AI is unlikely to replace" in w.system
 
 
 def test_unknown_levels_and_diagram_kinds_are_tidied_not_crashed():
@@ -186,7 +194,7 @@ def test_the_pdf_renders_with_everything_in_it(tmp_path):
     text = "\n".join(p.extract_text() for p in reader.pages)
     assert len(reader.pages) >= 8
     for part in ("11 of 30 days", "Embeddings and vector search", "Build: Brightline Support Copilot", "Practice",
-                 "Solutions", "Glossary", "def cosine"):
+                 "Solutions", "Glossary", "def cosine", "Career corner: ML engineer", "machine learning intern"):
         assert part in text, part
 
 
