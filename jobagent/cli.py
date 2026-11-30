@@ -451,22 +451,17 @@ def _apply_local(limit: int | None) -> None:
 
 def _assistant(s, t: Tracker, client, profile, master):
     """The outreach assistant: finds people, drafts messages (Gmail Drafts or clipboard). Never sends."""
-    import subprocess
-
-    from .apply.runner import copy_to_clipboard
+    from .apply.runner import copy_to_clipboard, open_in_users_chrome
     from .outreach.assistant import Assistant
     from .outreach.draft import OutreachWriter, claude_call
     from .outreach.find import claude_finder
     from .search import gmail
 
-    def open_url(url: str) -> None:  # your own everyday Chrome, never the automated browser
-        subprocess.run(["open", "-a", "Google Chrome", url])
-
     token = s.data_dir / "gmail_token.json"
     return Assistant(t, OutreachWriter(claude_call(client, s.model), master, profile),
                      claude_finder(client, s.model, master, s.data_dir / "people"), profile, master,
                      drafts=(lambda: gmail.drafts_service(token)) if gmail.can_draft(token) else None,
-                     hunter_key=s.hunter_api_key, ask=input, echo=typer.echo, open_url=open_url,
+                     hunter_key=s.hunter_api_key, ask=input, echo=typer.echo, open_url=open_in_users_chrome,
                      copy=copy_to_clipboard)
 
 
