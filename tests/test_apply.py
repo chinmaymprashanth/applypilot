@@ -303,10 +303,41 @@ def test_captcha_and_signup_sites_go_to_own_chrome(monkeypatch, tmp_path):
 
     job = {"company": "Acme", "title": "SWE", "apply_url": "https://apply.workable.com/acme/j/1"}
     runner.open_and_fill(NoPage(), job, tmp_path, PROFILE, ANSWERS, MASTER, None, out.append, input, {})
-    assert ["open", "-a", "Google Chrome", job["apply_url"]] in ran
+    assert ["open", "-b", "com.google.Chrome", job["apply_url"]] in ran
     assert ["pbcopy"] in ran and any(c[:2] == ["open", "-R"] for c in ran)
     sheet = "\n".join(out)
     assert "Need sponsorship:" in sheet and "Gender:" in sheet and "Male" in sheet and "| Man" not in sheet
+
+
+def test_automated_browser_is_chromium_never_your_chrome(tmp_path):
+    """If the automated browser were Google Chrome, macOS would deliver "own Chrome" pages to it (the flagged one)."""
+    from jobagent.apply import runner
+
+    calls = []
+
+    class Chromium:
+        def launch_persistent_context(self, path, **kw):
+            calls.append((path, kw))
+
+    class PW:
+        chromium = Chromium()
+
+    runner.launch_browser(PW(), tmp_path / "browser_profile")
+    (path, kw), = calls
+    assert "channel" not in kw and path == str(tmp_path / "browser_profile")
+
+
+def test_own_chrome_links_go_to_your_chrome_by_app_id(monkeypatch):
+    from jobagent import cli
+    from jobagent.apply import runner
+
+    ran = []
+    monkeypatch.setattr(runner.subprocess, "run", lambda cmd, **kw: ran.append(cmd))
+    runner.open_in_users_chrome("https://jobs.lever.co/acme/1")
+    assert ran == [["open", "-b", "com.google.Chrome", "https://jobs.lever.co/acme/1"]]
+    src = (runner.__file__, cli.__file__)
+    for path in src:  # every hand-off goes through open_in_users_chrome
+        assert '"-a", "Google Chrome"' not in open(path).read()
 
 
 def test_pronouns_state_and_first_learn():

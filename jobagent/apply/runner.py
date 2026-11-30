@@ -402,8 +402,7 @@ def run_apply(tracker: Tracker, profile: Profile, answers: dict, master: MasterR
     chosen = []
     if shortlist:
         echo(f"{len(shortlist)} jobs on your shortlist. Choose which to apply to; only those get a resume and letter.")
-        chosen = choose_jobs(tracker, shortlist, ask, echo,
-                             lambda url: subprocess.run(["open", "-a", "Google Chrome", url]))
+        chosen = choose_jobs(tracker, shortlist, ask, echo, open_in_users_chrome)
         save_tracker(tracker, ask)
     jobs = (ready + chosen)[:limit]
     if not jobs:
@@ -507,16 +506,26 @@ def run_apply(tracker: Tracker, profile: Profile, answers: dict, master: MasterR
 
 
 def launch_browser(pw, browser_profile: Path):
-    """Your installed Google Chrome with jobagent's own profile (kept apart from your everyday one), falling back to
-    Playwright's bundled Chromium if Chrome isn't installed. Nothing here hides that the browser is automated."""
-    opts = dict(headless=False, viewport=None, args=["--start-maximized"])
+    """Playwright's own Chromium with jobagent's profile: the automated browser.
+
+    It is deliberately NOT your installed Google Chrome. When it was, "own Chrome" hand-offs (o) and LinkedIn links
+    were delivered by macOS to the Chrome that was already running, which was the automated one, so the very page
+    meant for you to finish by hand opened in the browser sites had flagged. Chromium is a separate app, so your
+    everyday Chrome stays yours. Nothing here hides that this browser is automated."""
+    return pw.chromium.launch_persistent_context(str(browser_profile), headless=False, viewport=None,
+                                                 args=["--start-maximized"])
+
+
+# Your everyday Google Chrome, addressed by its app ID so a URL can never land in the automated Chromium.
+USERS_CHROME = "com.google.Chrome"
+
+
+def open_in_users_chrome(url: str) -> None:
+    """Open a page in your own everyday Chrome (no automation at all), or your default browser without Chrome."""
     try:
-        # A profile of its own: Chrome and Chromium can't safely share one (different versions and keychains).
-        chrome_profile = browser_profile.with_name(browser_profile.name + "_chrome")
-        return pw.chromium.launch_persistent_context(str(chrome_profile), channel="chrome", **opts)
-    except Exception as e:  # noqa: BLE001 - no Chrome on this machine
-        log.info("installed Chrome unavailable (%s); using bundled Chromium", str(e).splitlines()[0])
-        return pw.chromium.launch_persistent_context(str(browser_profile), **opts)
+        subprocess.run(["open", "-b", USERS_CHROME, url], check=True)
+    except (OSError, subprocess.CalledProcessError):
+        subprocess.run(["open", url])
 
 
 # Read every answer on the form as the user sees it, so nothing has to be retyped if the form is redone elsewhere.
@@ -601,10 +610,7 @@ def open_in_own_chrome(url: str, job: dict, folder: Path, profile: Profile, answ
                        echo: Callable[[str], None]) -> None:
     """Hand a job to the user's everyday Chrome: no automation, so CAPTCHAs and sign-ins work normally."""
     docs = doc_names(profile, job)
-    try:
-        subprocess.run(["open", "-a", "Google Chrome", url], check=True)
-    except (OSError, subprocess.CalledProcessError):
-        subprocess.run(["open", url])
+    open_in_users_chrome(url)
     copy_to_clipboard((folder / docs.letter_txt).read_text())
     subprocess.run(["open", "-R", str(folder / docs.resume)])  # shows the resume in Finder to drag in
     echo("  Opened in your own Chrome (CAPTCHAs and sign-ins work there). Cover letter is on your clipboard;")
