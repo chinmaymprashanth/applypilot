@@ -901,3 +901,104 @@ def cloud_prepare(backup: bool = typer.Option(False, help="The 9:30 backup run: 
             subject = f"ApplyPilot {today}: " + ("your daily picks" if outcome == "ok" else "the daily run failed")
             cloud.send_email(email, subject, f"(ApplyPilot version {version}, run in AWS)\n\n{text}")
 
+
+
+# ---- the daily lesson ------------------------------------------------------------------------------------------------
+
+
+def _lesson_parts(s, master_text: str | None = None):
+    """(LessonWriter, render function, curriculum) built from your master resume."""
+    import yaml
+
+    from .learn.lesson import LessonWriter, claude_call, day_plan, load_curriculum
+    from .learn.render import render_pdf
+    from .llm import make_client
+    from .profile import MasterResume
+    from .tailor.writer import record_text
+
+    master = MasterResume.model_validate(yaml.safe_load(master_text)) if master_text \
+        else load_master_resume(s.master_resume_path)
+    curriculum = load_curriculum()
+    writer = LessonWriter(claude_call(make_client(s.anthropic_api_key), s.model), record_text(master), curriculum)
+    total = len(curriculum["days"])
+
+    def render(lesson, day: int) -> bytes:
+        return render_pdf(lesson, day, total, day_plan(curriculum, day), date.today().strftime("%A %d %B %Y"),
+                          s.templates_dir)
+
+    return writer, render, curriculum
+
+
+@app.command("cloud-lesson", hidden=True)
+def cloud_lesson() -> None:
+    """The 6:30 task in AWS: write today's lesson, render the PDF, email it to you."""
+    import traceback
+
+    from . import cloud
+    from .learn import daily
+    from .llm import CREDITS_HELP, has_credits, make_client
+
+    s = load_settings()
+    store = _store()
+    email = os.getenv("SUMMARY_EMAIL")
+    today = date.today()
+    if not has_credits(make_client(s.anthropic_api_key), s.screen_model):
+        if email:
+            cloud.send_email(email, f"ApplyPilot lesson {today}: not written, Claude credits are out", CREDITS_HELP)
+        raise typer.Exit(1)
+    try:
+        writer, render, curriculum = _lesson_parts(s, (store.read_member("master_resume.yaml") or b"").decode() or None)
+        typer.echo(daily.run(store, writer, render, email, today, len(curriculum["days"])))
+        _save_costs(s)
+    except Exception:
+        if email:
+            cloud.send_email(email, f"ApplyPilot lesson {today}: it failed (tomorrow retries the same day)",
+                             traceback.format_exc()[-3000:])
+        raise
+
+
+@app.command()
+def learn(
+    preview: int = typer.Option(None, help="Write day N's lesson here and open it (about $0.15; progress unchanged)"),
+    pause: bool = typer.Option(False, help="Stop the morning emails until --resume"),
+    resume: bool = typer.Option(False, help="Start the morning emails again"),
+    restart: bool = typer.Option(False, help="Start the course again from day 1 tomorrow"),
+) -> None:
+    """Your daily 7 a.m. lesson: progress, a local preview, pause or restart."""
+    import json
+    import subprocess
+
+    from .learn.daily import PROGRESS_KEY
+
+    s = load_settings()
+    _setup_logging(s.logs_dir)
+    if preview:
+        writer, render, curriculum = _lesson_parts(s)
+        typer.echo(f"Writing day {preview} (a few minutes)...")
+        lesson = writer.write(preview)
+        path = s.output_dir / "lessons" / f"day-{preview:02d}.pdf"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(render(lesson, preview))
+        _save_costs(s)
+        typer.echo(f"Saved {path}")
+        subprocess.run(["open", str(path)])
+        return
+    from . import cloud
+
+    if not cloud.bucket_name():
+        typer.secho("The morning lessons run in AWS; APPLYPILOT_BUCKET isn't set in .env.", fg="yellow")
+        return
+    store = _store()
+    progress = json.loads(store.get_bytes(PROGRESS_KEY) or b"{}")
+    if pause or resume or restart:
+        if restart:
+            progress = {}
+        progress["paused"] = bool(pause)
+        store.put_bytes(PROGRESS_KEY, json.dumps(progress, indent=1).encode(), "application/json")
+    sent = progress.get("sent") or {}
+    from .learn.lesson import load_curriculum
+
+    total = len(load_curriculum()["days"])
+    state = "paused" if progress.get("paused") else "on"
+    typer.echo(f"Morning lessons: {state}. Sent {len(sent)} of {total}"
+               + (f"; last: day {max(map(int, sent))} on {sent[str(max(map(int, sent)))]}" if sent else "") + ".")

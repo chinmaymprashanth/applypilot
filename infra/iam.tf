@@ -62,7 +62,7 @@ data "aws_iam_policy_document" "task" {
     resources = [aws_s3_bucket.state.arn]
   }
   statement {
-    actions   = ["ses:SendEmail"]
+    actions   = ["ses:SendEmail", "ses:SendRawEmail"] # raw: the lesson email has a PDF attached
     resources = [aws_sesv2_email_identity.me.arn]
   }
 }
@@ -96,6 +96,7 @@ resource "aws_iam_role_policy" "scheduler" {
       { Effect = "Allow", Action = "ecs:RunTask", Resource = [
         "${aws_ecs_task_definition.daily.arn_without_revision}:*",
         "${aws_ecs_task_definition.backup.arn_without_revision}:*",
+        "${aws_ecs_task_definition.lesson.arn_without_revision}:*",
       ] },
       # "Pass" the two badges above to the task it starts (and no other role).
       { Effect = "Allow", Action = "iam:PassRole", Resource = [aws_iam_role.execution.arn, aws_iam_role.task.arn] },

@@ -95,6 +95,24 @@ resource "aws_ecs_task_definition" "backup" {
   container_definitions = jsonencode([merge(local.container, { command = ["--backup"] })])
 }
 
+# The morning lesson: the same image, started as `cloud-lesson` (write, render and email today's PDF; ~5 minutes).
+resource "aws_ecs_task_definition" "lesson" {
+  family                   = "${local.name}-lesson"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = var.cpu
+  memory                   = var.memory
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "X86_64"
+  }
+  container_definitions = jsonencode([merge(local.container, {
+    entryPoint = ["/app/.venv/bin/python", "-m", "jobagent", "cloud-lesson"]
+  })])
+}
+
 # ---- EventBridge Scheduler: the alarm clocks -------------------------------------------------------------------------
 resource "aws_scheduler_schedule" "daily" {
   name                         = "${local.name}-daily"
@@ -134,6 +152,32 @@ resource "aws_scheduler_schedule" "backup" {
     ecs_parameters {
       task_definition_arn = aws_ecs_task_definition.backup.arn_without_revision
       capacity_provider_strategy { # regular Fargate: can't be interrupted
+        capacity_provider = "FARGATE"
+        weight            = 1
+      }
+      network_configuration {
+        subnets          = data.aws_subnets.default.ids
+        security_groups  = [aws_security_group.task.id]
+        assign_public_ip = true
+      }
+    }
+  }
+}
+
+resource "aws_scheduler_schedule" "lesson" {
+  name                         = "${local.name}-lesson"
+  description                  = "The daily lesson PDF, in your inbox by about ${var.lesson_hour}:${format("%02d", var.lesson_minute + 10)}"
+  schedule_expression          = "cron(${var.lesson_minute} ${var.lesson_hour} * * ? *)"
+  schedule_expression_timezone = var.timezone
+  flexible_time_window { mode = "OFF" }
+
+  target {
+    arn      = aws_ecs_cluster.main.arn
+    role_arn = aws_iam_role.scheduler.arn
+    retry_policy { maximum_retry_attempts = 3 }
+    ecs_parameters {
+      task_definition_arn = aws_ecs_task_definition.lesson.arn_without_revision
+      capacity_provider_strategy { # regular Fargate: a few minutes a day, and it can't be interrupted
         capacity_provider = "FARGATE"
         weight            = 1
       }

@@ -1,0 +1,142 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Day {{ day }}: {{ l.title }}</title>
+<style>
+{{ fonts_css }}
+@page { size: Letter; margin: 0.55in 0.6in 0.65in;
+  @bottom-left { content: "{{ footer }}"; font: 8.5pt 'Source Sans 3', sans-serif; color: #64748b; }
+  @bottom-right { content: counter(page) " / " counter(pages); font: 8.5pt 'Source Sans 3', sans-serif; color: #64748b; } }
+@page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+:root { --ink:#0f172a; --muted:#475569; --accent:#6d28d9; --soft:#f5f3ff; }
+* { box-sizing: border-box; }
+body { font-family: 'Source Sans 3', Helvetica, Arial, sans-serif; color: var(--ink); font-size: 11pt; line-height: 1.5; margin: 0; }
+h1, h2, h3 { line-height: 1.2; margin: 0; }
+p { margin: 0 0 0.55em; }
+ul, ol { margin: 0.2em 0 0.7em; padding-left: 1.3em; }
+li { margin: 0.15em 0; }
+code { font-family: Menlo, Consolas, monospace; font-size: 0.88em; background: #f1f5f9; padding: 0.05em 0.3em; border-radius: 4px; }
+a { color: var(--accent); }
+.cover { height: 9.4in; display: flex; flex-direction: column; page-break-after: always; }
+.band { height: 10px; background: linear-gradient(90deg, #6d28d9, #1a56db, #0d9488); border-radius: 6px; margin-bottom: 0.45in; }
+.kicker { text-transform: uppercase; letter-spacing: 0.14em; font-weight: 700; color: var(--accent); font-size: 10pt; }
+.cover h1 { font-size: 34pt; margin: 0.12in 0 0.15in; }
+.cover .sub { font-size: 15pt; color: var(--muted); max-width: 6.2in; }
+.progress { margin: 0.35in 0 0.25in; }
+.bar { height: 14px; background: #ede9fe; border-radius: 8px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--accent); }
+.progress small { color: var(--muted); }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 0.15in; }
+.card { border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; background: #fafafa; }
+.card h3 { font-size: 11pt; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-bottom: 6px; }
+.tag { display: inline-block; font-size: 9pt; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+.tag.revise { background: #e0f2f1; color: #00695c; } .tag.new { background: #fef3e2; color: #c2410c; }
+h2.part { font-size: 21pt; color: var(--ink); margin: 0.1in 0 0.12in; padding-bottom: 6px; border-bottom: 3px solid var(--accent); }
+.part-break { page-break-before: always; }
+section.lesson { margin: 0 0 0.28in; }
+section.lesson h3 { font-size: 15.5pt; margin: 0 0 0.08in; }
+.level { font-size: 9pt; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; margin-bottom: 4px; }
+.box { border-radius: 12px; padding: 10px 14px; margin: 0.12in 0; page-break-inside: avoid; }
+.box b.t { display: block; font-size: 9.5pt; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px; }
+.analogy { background: #fef9c3; border-left: 5px solid #ca8a04; } .analogy b.t { color: #854d0e; }
+.tryit { background: #e6f4ea; border-left: 5px solid #137333; } .tryit b.t { color: #137333; }
+.why { background: var(--soft); border-left: 5px solid var(--accent); } .why b.t { color: var(--accent); }
+.known { background: #e8f0fe; border-left: 5px solid #1a56db; } .known b.t { color: #1a56db; }
+.fig { margin: 0.14in 0; text-align: center; page-break-inside: avoid; }
+.fig svg { width: 100%; height: auto; }
+.fig figcaption { font-size: 9.5pt; color: var(--muted); margin-top: 4px; }
+.code { margin: 0.12in 0; }
+.code .file { break-after: avoid; }
+.code .file { background: #1e293b; color: #cbd5e1; font: 600 9pt Menlo, monospace; padding: 5px 12px; border-radius: 10px 10px 0 0; }
+.code pre { background: #0f172a; color: #e2e8f0; margin: 0; padding: 10px 12px; border-radius: 0 0 10px 10px; font: 8.8pt/1.45 Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.code .file + pre { border-radius: 0 0 10px 10px; } .code pre.solo { border-radius: 10px; }
+.code ol { font-size: 10pt; color: var(--muted); margin-top: 6px; }
+table.compare { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
+table.compare th { background: var(--accent); color: white; text-align: left; padding: 6px 8px; }
+table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-align: top; }
+.steps li { margin: 0.3em 0; }
+.ex { border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 10px 14px; margin: 0.12in 0; }
+.ex .lv { font-size: 9pt; font-weight: 700; color: var(--muted); }
+.hint { color: var(--muted); font-size: 10pt; }
+.qa { margin: 0.1in 0; page-break-inside: avoid; } .qa .q { font-weight: 700; }
+.recap li { margin: 0.25em 0; }
+.gloss { display: grid; grid-template-columns: 1fr 2.2fr; gap: 4px 14px; font-size: 10.5pt; }
+.gloss b { color: var(--accent); }
+.tomorrow { margin-top: 0.25in; padding: 12px 16px; border-radius: 12px; background: linear-gradient(90deg, #f5f3ff, #e8f0fe); font-weight: 600; }
+</style></head>
+<body>
+
+<section class="cover">
+  <div class="band"></div>
+  <div class="kicker">Day {{ day }} of {{ total }} · {{ date }}</div>
+  <h1>{{ l.title }}</h1>
+  <div class="sub">{{ l.subtitle }}</div>
+  <div class="progress">
+    <div class="bar"><div style="width: {{ (100 * day / total)|round(0) }}%"></div></div>
+    <small>{{ day }} of {{ total }} days · toward a summer internship and a job AI can't replace</small>
+  </div>
+  <div><span class="tag {{ plan.kind }}">{{ "Revise and deepen" if plan.kind == "revise" else "New skill" }}</span>
+    {% for g in plan.gaps[:4] %}<span class="tag" style="background:#f1f5f9;color:#334155">{{ g }}</span>{% endfor %}</div>
+  <div class="cards">
+    <div class="card"><h3>Today you'll learn</h3><ul>{% for s in l.sections %}<li>{{ s.heading }}</li>{% endfor %}</ul></div>
+    <div class="card"><h3>Today you'll build</h3><p>{{ l.project_goal }}</p>
+      <h3 style="margin-top:10px">Interview pattern</h3><p>{{ l.interview.pattern }}</p>
+      <h3 style="margin-top:10px">Role spotlight</h3><p>{{ l.career_corner.role }}</p></div>
+  </div>
+  <div class="box why" style="margin-top:0.2in"><b class="t">Why it matters</b>{{ md(l.why_it_matters) }}</div>
+</section>
+
+<div class="box known"><b class="t">You already know</b>{{ md(l.you_already_know) }}</div>
+
+<h2 class="part">Learn</h2>
+{% for s in l.sections %}
+<section class="lesson">
+  <div class="level">{{ level[s.level] }}</div>
+  <h3>{{ s.heading }}</h3>
+  {{ md(s.text) }}
+  {% if s.analogy %}<div class="box analogy"><b class="t">Think of it like this</b>{{ md(s.analogy) }}</div>{% endif %}
+  {{ diagram(s.diagram) }}
+  {% if s.code %}<div class="code">{% if s.code.filename %}<div class="file">{{ s.code.filename }}</div>{% endif %}<pre class="{{ '' if s.code.filename else 'solo' }}">{{ s.code.code }}</pre>
+    {% if s.code.walkthrough %}<ol>{% for w in s.code.walkthrough %}<li>{{ w }}</li>{% endfor %}</ol>{% endif %}</div>{% endif %}
+  {% if s.try_it %}<div class="box tryit"><b class="t">Try it now</b>{{ md(s.try_it) }}</div>{% endif %}
+</section>
+{% endfor %}
+
+<h2 class="part part-break">Build: Brightline Support Copilot</h2>
+<p><b>Today's goal:</b> {{ l.project_goal }}</p>
+<ol class="steps">{% for st in l.project_steps %}<li>{{ md(st) }}</li>{% endfor %}</ol>
+{% for c in l.project_code %}<div class="code">{% if c.filename %}<div class="file">{{ c.filename }}</div>{% endif %}<pre class="{{ '' if c.filename else 'solo' }}">{{ c.code }}</pre>
+  {% if c.walkthrough %}<ol>{% for w in c.walkthrough %}<li>{{ w }}</li>{% endfor %}</ol>{% endif %}</div>{% endfor %}
+<div class="box tryit"><b class="t">Check that it works</b>{{ md(l.project_check) }}</div>
+
+<h2 class="part" style="margin-top:0.3in">Practice</h2>
+{% for e in l.exercises %}<div class="ex"><div class="lv">Exercise {{ loop.index }} · {{ level[e.level] }}</div>{{ md(e.question) }}
+  <div class="hint">Hint: {{ e.hint }}</div></div>{% endfor %}
+
+<h3 style="margin-top:0.2in">Interview problem: {{ l.interview.pattern }}</h3>
+{{ md(l.interview.problem) }}
+<div class="box analogy"><b class="t">The idea</b>{{ md(l.interview.approach) }}</div>
+<div class="code"><pre class="solo">{{ l.interview.code.code }}</pre></div>
+<p><b>Complexity:</b> {{ l.interview.complexity }}</p>
+
+<h3 style="margin-top:0.2in">Questions an interviewer might ask</h3>
+{% for q in l.interview_questions %}<div class="qa"><div class="q">{{ q.question }}</div>{{ md(q.answer) }}</div>{% endfor %}
+
+<h2 class="part" style="margin-top:0.3in">Career corner: {{ l.career_corner.role }}</h2>
+<div class="cards" style="grid-template-columns:1fr">
+  <div class="card"><h3>A day in the role</h3>{{ md(l.career_corner.day_in_the_role) }}</div>
+  <div class="card"><h3>Why AI won't replace it</h3>{{ md(l.career_corner.why_ai_cant_replace_it) }}</div>
+  <div class="card"><h3>How today's skill is used</h3>{{ md(l.career_corner.how_today_is_used) }}</div>
+  <div class="card" style="background:#e8f0fe;border-color:#bfdbfe"><h3>Your summer internship</h3>{{ md(l.career_corner.internship_angle) }}</div>
+</div>
+<div class="box why"><b class="t">Ask yourself</b>{{ md(l.career_corner.ask_yourself) }}</div>
+
+<h2 class="part" style="margin-top:0.3in">Recap</h2>
+<ul class="recap">{% for r in l.recap %}<li>{{ r }}</li>{% endfor %}</ul>
+<h3 style="margin:0.15in 0 0.08in">Glossary</h3>
+<div class="gloss">{% for t in l.glossary %}<b>{{ t.term }}</b><span>{{ t.meaning }}</span>{% endfor %}</div>
+{% if l.further_reading %}<h3 style="margin:0.2in 0 0.08in">Go further</h3>
+<ul>{% for x in l.further_reading %}<li><a href="{{ x.url }}">{{ x.title }}</a> · {{ x.url }}</li>{% endfor %}</ul>{% endif %}
+<div class="tomorrow">Tomorrow: {{ l.tomorrow }}</div>
+
+<h2 class="part part-break">Solutions</h2>
+{% for e in l.exercises %}<div class="ex"><div class="lv">Exercise {{ loop.index }}</div>{{ md(e.solution) }}</div>{% endfor %}
+</body></html>
