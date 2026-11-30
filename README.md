@@ -35,12 +35,13 @@ inbox → search → free checks → Haiku screen → Sonnet review → full pos
 4. **Apply.** A label-based form filler for Greenhouse, Lever and Ashby (and generic forms). A guard injected
    into the page blocks every form submission while it fills. Sites with CAPTCHAs or sign-ups open in the
    user's own Chrome with an answer sheet instead; ApplyPilot never tries to get past bot checks.
-5. **Outreach.** After you mark a job applied, ApplyPilot offers two people to contact (a likely hiring manager
-   and an engineer or alum) found on public, non-LinkedIn pages: the posting, the company's team pages,
-   engineering blog bylines and GitHub. Claude drafts each message from your record (same fact check as
-   everything else). Emails go to Gmail Drafts; LinkedIn notes go to your clipboard while a LinkedIn search opens
-   in your own Chrome. ApplyPilot never sends anything and never automates LinkedIn. The daily summary lists
-   follow-ups due (day 5-7, an optional second at day 14, then stop), drafts them, and shows the weekly funnel.
+5. **Outreach.** A weekly session (`outreach`) works on 15-25 target companies, not single jobs. People you
+   already know come first (your own LinkedIn connections export, plus people you add); where you know nobody
+   and have applied, it finds one person on the team from public, non-LinkedIn pages (posting, team pages,
+   engineering blogs, GitHub). Claude drafts warm notes, cold notes, scheduling replies, call briefs, thank-yous
+   and referral asks, all fact-checked against your record. Emails go to Gmail Drafts; LinkedIn messages go to
+   your clipboard with the page open in your own Chrome. ApplyPilot never sends and never automates LinkedIn.
+   The daily summary tracks follow-ups (day 5-7, optional day 14, then stop) and reply rates by kind of outreach.
 6. **Track and learn.** SQLite records with an Excel view; employer replies are read from Gmail (read-only)
    and update each application's status; `insights` shows which kinds of applications lead to interviews.
 
@@ -77,13 +78,18 @@ uv run python -m jobagent apply     # choose from the shortlists; chosen jobs ge
 ```
 
 While applying: `y` submitted, `s` skip, `r` later, `f` fill the next page of a multi-page form, `o` open the
-job in your own Chrome. After `y`, ApplyPilot offers to find two people to contact and draft the messages.
+job in your own Chrome.
 
 ```bash
-uv run python -m jobagent outreach                       # contacts, follow-ups due, this week's funnel
-uv run python -m jobagent outreach --job "Acme"          # find people for a job you applied to earlier
-uv run python -m jobagent outreach --mark <id> --to call # after a LinkedIn reply, a call or a referral
+uv run python -m jobagent outreach                        # the weekly session: conversations, then this week's companies
+uv run python -m jobagent outreach --status               # contacts, follow-ups due, reply rates (no questions)
+uv run python -m jobagent outreach --add "Riya Shah" --company Acme --how "ex-IBM colleague"
+uv run python -m jobagent outreach --mark <id> --to call  # after a LinkedIn reply, a call or a referral
 ```
+
+Your network: on LinkedIn, Settings > Data privacy > Get a copy of your data > Connections. Save the
+`Connections.csv` it sends you in `data/`; the next `outreach` reads it. During `apply`, each job card says who you
+know at that company, so you can message them before applying.
 
 Outreach drafts need Gmail's "manage drafts" permission: run `gmail-login` again and tick both boxes (without it,
 drafts go to your clipboard). Optional `HUNTER_API_KEY` in `.env`: one email check per keypress (free plan).

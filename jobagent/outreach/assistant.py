@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..profile import MasterResume, Profile
-from .contacts import (due_follow_ups, funnel_advice, funnel_line, new_contact, record_sent)
+from .contacts import (due_follow_ups, funnel_advice, funnel_line, new_contact, record_sent, segment_line)
 from .draft import DraftRejected, OutreachWriter, job_context, kind_for
 from .find import (People, Person, guess_emails, hunter_verify, linkedin_search_url, load_patterns, pattern_of,
                    save_pattern, warm_searches)
@@ -229,6 +229,8 @@ class Assistant:
 class OutreachReport:
     funnel: str = ""
     advice: str | None = None
+    week: str | None = None                                        # this week's company list, one line
+    segments: str | None = None                                    # reply rates by kind of outreach
     sent: list[str] = field(default_factory=list)
     replied: list[str] = field(default_factory=list)
     due: list[str] = field(default_factory=list)                   # follow-ups due, one line each
@@ -237,7 +239,7 @@ class OutreachReport:
 
 
 def daily(tracker, *, read_svc=None, drafts_svc=None, writer: OutreachWriter | None = None,
-          profile: Profile | None = None, today: date | None = None) -> OutreachReport:
+          profile: Profile | None = None, today: date | None = None, week: dict | None = None) -> OutreachReport:
     """Notice sends and replies, draft the follow-ups that are due (never send), and count the week."""
     today = today or date.today()
     report = OutreachReport()
@@ -280,11 +282,20 @@ def daily(tracker, *, read_svc=None, drafts_svc=None, writer: OutreachWriter | N
         c["follow_ups_drafted"] = n
     report.funnel = funnel_line(list(tracker.contacts.values()), list(tracker.jobs.values()), today)
     report.advice = funnel_advice(list(tracker.contacts.values()))
+    report.segments = segment_line(list(tracker.contacts.values()))
+    if week is not None:
+        from .targets import week_line
+
+        report.week = week_line(week, list(tracker.contacts.values()), today)
     return report
 
 
 def summary_lines(r: OutreachReport) -> list[str]:
     out = ["## Outreach", r.funnel + "."]
+    if r.week:
+        out.append(f"- {r.week} Run `python -m jobagent outreach` for this week's session.")
+    if r.segments:
+        out.append(f"- {r.segments}")
     if r.advice:
         out.append(f"- {r.advice}")
     out += [f"- You sent: {s}" for s in r.sent] + [f"- **Reply:** {s}" for s in r.replied]

@@ -352,12 +352,18 @@ def rerender() -> None:
 
 
 def _apply(limit: int | None) -> None:
+    _synced(lambda: _apply_local(limit))
+
+
+def _synced(run) -> None:
+    """Run something that changes your data on this Mac, between a download from AWS and an upload back
+    (with the lock, so the daily run and this never overlap). Without AWS, just run it."""
     from . import cloud
 
     s = load_settings()  # reads .env first: APPLYPILOT_BUCKET lives there
     bucket = cloud.bucket_name()
     if not bucket:
-        return _apply_local(limit)
+        return run()
     store = cloud.Store(bucket)
     try:
         store.lock(cloud.owner_name())
@@ -370,7 +376,7 @@ def _apply(limit: int | None) -> None:
         _sync_down(store, s.data_dir)
         synced = True  # only data that started from the cloud's latest copy is ever uploaded back
         cloud.mark_dirty(s.data_dir)
-        _apply_local(limit)
+        run()
     finally:
         try:
             if synced:
@@ -439,9 +445,8 @@ def _apply_local(limit: int | None) -> None:
 
     preparer = Preparer(t, master, profile, claude_generator(client, s.model, master), s.output_dir, s.templates_dir,
                         research, claude_patcher(client, s.model, master))
-    assistant = _assistant(s, t, client, profile, master)
     counts = run_apply(t, profile, answers, master, s.browser_profile_dir, drafter, preparer=preparer,
-                       echo=typer.echo, limit=limit, outreach=assistant.offer)
+                       echo=typer.echo, limit=limit, card_note=_card_note(s))
     _save_costs(s)
     if counts.get("out_of_credits"):
         typer.secho(f"\nStopped early: {CREDITS_HELP}", fg="red", bold=True)
@@ -449,16 +454,34 @@ def _apply_local(limit: int | None) -> None:
                f"Tracker: {s.tracker_path}")
 
 
+def _card_note(s):
+    """On each job card while choosing: the people you know at that company (message them before applying)."""
+    from .outreach.network import Network
+
+    network = Network(s.data_dir / "network.json")
+
+    def note(job: dict) -> str | None:
+        people = network.at(job["company"])
+        if not people:
+            return None
+        names = ", ".join(f"{p['name']} ({p['tie']})" for p in people[:3])
+        return f"you know {len(people)} {'person' if len(people) == 1 else 'people'} here: {names}. " \
+               "Message them first in `outreach`."
+
+    return note
+
+
 def _assistant(s, t: Tracker, client, profile, master):
     """The outreach assistant: finds people, drafts messages (Gmail Drafts or clipboard). Never sends."""
     from .apply.runner import copy_to_clipboard, open_in_users_chrome
     from .outreach.assistant import Assistant
-    from .outreach.draft import OutreachWriter, claude_call
+    from .outreach.draft import OutreachWriter, claude_brief_call, claude_call
     from .outreach.find import claude_finder
     from .search import gmail
 
     token = s.data_dir / "gmail_token.json"
-    return Assistant(t, OutreachWriter(claude_call(client, s.model), master, profile),
+    writer = OutreachWriter(claude_call(client, s.model), master, profile, claude_brief_call(client, s.model))
+    return Assistant(t, writer,
                      claude_finder(client, s.model, master, s.data_dir / "people"), profile, master,
                      drafts=(lambda: gmail.drafts_service(token)) if gmail.can_draft(token) else None,
                      hunter_key=s.hunter_api_key, ask=input, echo=typer.echo, open_url=open_in_users_chrome,
@@ -483,22 +506,65 @@ def _outreach_daily(s, t: Tracker):
     if s.anthropic_api_key and t.contacts:
         profile, master = load_profile(s.profile_path), load_master_resume(s.master_resume_path)
         writer = OutreachWriter(claude_call(make_client(s.anthropic_api_key), s.model), master, profile)
-    return daily(t, read_svc=read_svc, drafts_svc=drafts_svc, writer=writer, profile=profile)
+    from .outreach.targets import load_week
+
+    return daily(t, read_svc=read_svc, drafts_svc=drafts_svc, writer=writer, profile=profile,
+                 week=load_week(s.data_dir / "outreach_week.json"))
 
 
 @app.command()
 def outreach(
+    import_linkedin: Path = typer.Option(None, "--import-linkedin", help="LinkedIn's Connections.csv (your own export)"),
+    add: str = typer.Option(None, help="Add someone you know: their full name (with --company and --how)"),
+    company: str = typer.Option(None, help="With --add: where they work now"),
+    how: str = typer.Option(None, help="With --add: how you know them, e.g. 'ex-IBM colleague', 'UMass Amherst alum'"),
+    position: str = typer.Option(None, help="With --add: their job title"),
+    email: str = typer.Option(None, help="With --add: their email, if you have it"),
+    url: str = typer.Option(None, help="With --add: their LinkedIn profile link, if you have it"),
+    new_week: bool = typer.Option(False, "--new-week", help="Pick this week's companies again"),
+    status: bool = typer.Option(False, "--status", help="Only show contacts, follow-ups and the funnel"),
     job: str = typer.Option(None, help="Find people for one applied job (its ID, or part of the company name)"),
     mark: str = typer.Option(None, help="A contact's ID (from the Contacts sheet) to update with --to"),
     to: str = typer.Option(None, help="New status: sent, replied, call, referral, no_reply"),
 ) -> None:
-    """Outreach: your contacts, follow-ups due and this week's funnel. Drafts only; you always click Send."""
-    from .outreach.assistant import summary_lines
-    from .outreach.contacts import set_status
+    """The weekly outreach session: conversations, follow-ups, then this week's companies (people you know first).
+    Drafts only; you always click Send. LinkedIn is never automated."""
+    from .outreach.network import Network
 
     s = load_settings()
     _setup_logging(s.logs_dir)
+    network = Network(s.data_dir / "network.json")
+    if import_linkedin or add:
+        if import_linkedin:
+            added, updated = network.import_connections(import_linkedin)
+            typer.echo(f"Imported your LinkedIn connections: {added} new, {updated} updated "
+                       f"({len(network.people)} people in your network).")
+        if add:
+            if not (company and how):
+                typer.secho("--add needs --company and --how.", fg="red")
+                raise typer.Exit(1)
+            p = network.add(add, company, how, position=position, email=email, url=url)
+            typer.echo(f"Added {p['name']} ({p['tie']}) at {p['company']}.")
+        if os.getenv("APPLYPILOT_BUCKET"):
+            from . import cloud
+
+            cloud.mark_dirty_if_synced(s.data_dir)  # goes up to AWS with your next apply or outreach
+        return
+    _synced(lambda: _outreach_local(s, network, job, mark, to, new_week, status))
+
+
+def _outreach_local(s, network, job, mark, to, new_week: bool, status_only: bool) -> None:
+    from .outreach.assistant import summary_lines
+    from .outreach.contacts import set_status
+    from .outreach.network import Network
+
     t = _tracker()
+    network = Network(s.data_dir / "network.json")  # read after the download from AWS
+    csv_path = s.data_dir / "Connections.csv"
+    net_path = s.data_dir / "network.json"
+    if csv_path.exists() and (not net_path.exists() or csv_path.stat().st_mtime > net_path.stat().st_mtime):
+        added, _ = network.import_connections(csv_path)
+        typer.echo(f"Read your LinkedIn connections export: {added} new people.")
     if mark:
         c = t.contacts.get(mark)
         if c is None or not to:
@@ -508,30 +574,36 @@ def outreach(
         t.save()
         typer.echo(f"{c['name']} ({c['company']}): {c['status']}")
         return
-    if job:
-        from .llm import make_client
+    if status_only:
+        report = _outreach_daily(s, t)
+        t.save()
+        _save_costs(s)
+        for line in summary_lines(report):
+            typer.echo(line)
+        for c in sorted(t.contacts.values(), key=lambda c: c.get("created") or ""):
+            typer.echo(f"  {c['id']}  {c['status']:9} {c['company'][:22]:22} {c['name'][:24]:24} {c['channel']:8} "
+                       f"{c.get('email') or ''}")
+        return
+    from .llm import make_client
+    from .outreach.session import Session
 
+    profile, master = load_profile(s.profile_path), load_master_resume(s.master_resume_path)
+    assistant = _assistant(s, t, make_client(s.anthropic_api_key), profile, master)
+    if job:
         applied = [r for r in t.jobs.values() if r.get("status") in ("applied", "interview")
                    and (r["id"] == job or job.lower() in (r.get("company") or "").lower())]
         if not applied:
             typer.secho("No applied job matches that.", fg="red")
             raise typer.Exit(1)
-        profile, master = load_profile(s.profile_path), load_master_resume(s.master_resume_path)
-        assistant = _assistant(s, t, make_client(s.anthropic_api_key), profile, master)
         for r in applied[:3]:
             typer.secho(f"\n{r['company']} - {r['title']} (applied {r.get('applied_date')})", bold=True)
             assistant.run_for_job(r)
             t.save()
-        _save_costs(s)
-        return
-    report = _outreach_daily(s, t)
+    else:
+        _outreach_daily(s, t)  # first catch up on what you sent and who replied
+        Session(assistant, network, s.data_dir / "outreach_week.json", s.output_dir / "outreach").run(new_week)
     t.save()
     _save_costs(s)
-    for line in summary_lines(report):
-        typer.echo(line)
-    for c in sorted(t.contacts.values(), key=lambda c: c.get("created") or ""):
-        typer.echo(f"  {c['id']}  {c['status']:9} {c['company'][:22]:22} {c['name'][:24]:24} {c['channel']:8} "
-                   f"{c.get('email') or ''}")
 
 
 @app.command()
