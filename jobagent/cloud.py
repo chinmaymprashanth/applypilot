@@ -44,7 +44,8 @@ def region() -> str:
 
 
 # Files you edit yourself on the Mac. If one changed since the last sync, your copy wins over the cloud's.
-YOUR_FILES = ("master_resume.yaml", "profile.yaml", "answers.yaml", "gmail_credentials.json")
+YOUR_FILES = ("master_resume.yaml", "profile.yaml", "answers.yaml", "gmail_credentials.json",
+              "network.json", "Connections.csv", "outreach_week.json")  # outreach: your network and week plan
 
 
 def edited_since_sync(data_dir: Path) -> dict[str, bytes]:

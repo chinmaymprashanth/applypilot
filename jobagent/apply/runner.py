@@ -349,13 +349,16 @@ def job_card(tracker: Tracker, job: dict) -> list[str]:
 
 
 def choose_jobs(tracker: Tracker, jobs: list[dict], ask: Callable[[str], str], echo: Callable[[str], None],
-                open_url: Callable[[str], None]) -> list[dict]:
+                open_url: Callable[[str], None], card_note: Callable[[dict], str | None] | None = None) -> list[dict]:
     """Ask about each shortlisted job before anything is written for it."""
     chosen = []
     for n, job in enumerate(jobs, 1):
         echo(f"\n[{n}/{len(jobs)}]")
         for line in job_card(tracker, job):
             echo(line)
+        note = card_note(job) if card_note else None
+        if note:
+            echo(f"    {note}")
         while True:
             c = ask("  [a]pply / [n]o / [l]ater / [r]ead the posting / [q]uit choosing: ").strip().lower()[:1]
             if c == "r":
@@ -375,10 +378,12 @@ def choose_jobs(tracker: Tracker, jobs: list[dict], ask: Callable[[str], str], e
 def run_apply(tracker: Tracker, profile: Profile, answers: dict, master: MasterResume, browser_profile: Path,
               drafter: Drafter | None, *, preparer=None, ask: Callable[[str], str] = input,
               echo: Callable[[str], None] = print, limit: int | None = None,
-              outreach: Callable[[dict], None] | None = None) -> dict[str, int]:
+              outreach: Callable[[dict], None] | None = None,
+              card_note: Callable[[dict], str | None] | None = None) -> dict[str, int]:
     """Choose from the shortlist, tailor only what you chose (in the background), then fill each form.
     Jobs already prepared or left for later are included without asking again.
-    outreach(job) runs after you mark a job applied: it offers two people to contact and drafts (never sends)."""
+    outreach(job) runs after you mark a job applied; card_note(job) adds a line to each job card (e.g. people
+    you know at that company, so you can message them before applying)."""
     from playwright.sync_api import sync_playwright
 
     from ..tailor.render import Renderer
@@ -402,7 +407,7 @@ def run_apply(tracker: Tracker, profile: Profile, answers: dict, master: MasterR
     chosen = []
     if shortlist:
         echo(f"{len(shortlist)} jobs on your shortlist. Choose which to apply to; only those get a resume and letter.")
-        chosen = choose_jobs(tracker, shortlist, ask, echo, open_in_users_chrome)
+        chosen = choose_jobs(tracker, shortlist, ask, echo, open_in_users_chrome, card_note)
         save_tracker(tracker, ask)
     jobs = (ready + chosen)[:limit]
     if not jobs:

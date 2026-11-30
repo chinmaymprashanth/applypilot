@@ -35,7 +35,9 @@ def contact_id(job_id: str, name: str, company: str) -> str:
 
 
 def new_contact(job: dict, name: str, role: str, channel: str, *, title: str | None = None,
-                source_url: str | None = None, evidence: str | None = None, today: date | None = None) -> dict[str, Any]:
+                source_url: str | None = None, evidence: str | None = None, today: date | None = None,
+                tie: str | None = None) -> dict[str, Any]:
+    """tie: how you know them ("LinkedIn connection", "ex-IBM colleague", "UMass Amherst alum"); None = a stranger."""
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
     if channel not in CHANNELS:
@@ -43,7 +45,7 @@ def new_contact(job: dict, name: str, role: str, channel: str, *, title: str | N
     return {
         "id": contact_id(job["id"], name, job["company"]), "job_id": job["id"], "company": job["company"],
         "job_title": job["title"], "name": name.strip(), "title": title, "role": role, "channel": channel,
-        "source_url": source_url, "evidence": evidence, "email": None, "email_status": None,
+        "source_url": source_url, "evidence": evidence, "tie": tie, "warm": bool(tie), "email": None, "email_status": None,
         "linkedin_url": None, "status": "drafted", "created": (today or date.today()).isoformat(),
         "sent_dates": [], "sent_ids": [], "thread_id": None, "subject": None, "draft_ids": [],
         "follow_ups_drafted": 0, "follow_up_due": None, "replied_date": None, "call_date": None,
@@ -155,13 +157,36 @@ def funnel_line(contacts: list[dict], jobs: list[dict], today: date | None = Non
     return line
 
 
+def segments(contacts: list[dict]) -> list[tuple[str, int, int]]:
+    """(segment, sent, replied) for what you've tried: warm vs cold, email vs LinkedIn, and who you wrote to."""
+    sent = [c for c in contacts if c.get("sent_dates")]
+    groups = {
+        "people you know": [c for c in sent if c.get("warm")], "strangers": [c for c in sent if not c.get("warm")],
+        "email": [c for c in sent if c.get("channel") == "email"],
+        "LinkedIn": [c for c in sent if c.get("channel") == "linkedin"],
+        **{f"{r.replace('_', ' ')}s": [c for c in sent if c.get("role") == r] for r in ROLES},
+    }
+    return [(name, len(g), sum(bool(c.get("replied_date")) for c in g)) for name, g in groups.items() if g]
+
+
+def segment_line(contacts: list[dict]) -> str | None:
+    parts = [f"{name} {r}/{n} ({round(100 * r / n)}%)" for name, n, r in segments(contacts) if n >= 3]
+    return "Replies by kind: " + ", ".join(parts) if parts else None
+
+
 def funnel_advice(contacts: list[dict]) -> str | None:
     """The plan's check: replies under ~10% after a fair number of messages means the targeting or opener needs work."""
     sent = [c for c in contacts if c.get("sent_dates")]
-    if len(sent) < 20:
-        return None
-    rate = sum(bool(c.get("replied_date")) for c in sent) / len(sent)
-    if rate < 0.10:
-        return (f"Only {round(100 * rate)}% of your messages got a reply. Try warmer contacts (UMass alumni, "
-                "ex-IBM) and a more specific first sentence.")
+    cold = [c for c in sent if not c.get("warm")]
+    warm = [c for c in sent if c.get("warm")]
+    rate = lambda g: sum(bool(c.get("replied_date")) for c in g) / len(g)  # noqa: E731
+    if len(cold) >= 10 and rate(cold) < 0.10:
+        if len(warm) >= 3 and rate(warm) >= 0.2:
+            return (f"People you know reply {round(100 * rate(warm))}% of the time, strangers "
+                    f"{round(100 * rate(cold))}%. Spend more of the week on warm contacts: add UMass Amherst and "
+                    "IBM people with `outreach --add`.")
+        return (f"Only {round(100 * rate(cold))}% of cold messages got a reply. Lead with a warmer tie (UMass "
+                "Amherst alumni, ex-IBM) and one specific, checkable line about their work.")
+    if len(sent) >= 20 and rate(sent) < 0.10:
+        return f"Only {round(100 * rate(sent))}% of your messages got a reply. Try warmer contacts and a more specific first sentence."
     return None
