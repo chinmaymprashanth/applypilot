@@ -583,7 +583,9 @@ class LessonWriter:
                 from .quality import review_text
 
                 reviewed = True
-                issues = self.reviewer(review_text(lesson)).issues
+                from .quality import real
+
+                issues = real(self.reviewer(review_text(lesson)).issues)
                 hard = [f"{i.part}: the reviewer found an error in {i.where}: {i.problem} Correct: {i.correction}"
                         for i in issues if i.severity == "error"]
                 corrections = [f"{i.where}: {i.correction}" for i in issues if i.severity == "minor"]

@@ -460,3 +460,13 @@ def test_the_cheap_model_writes_the_remember_part(monkeypatch):
     call("s", "c", LearnPart)
     call("s", "c", RememberPart)
     assert models == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+
+
+def test_reviewer_items_it_calls_fine_are_dropped():
+    from jobagent.learn.quality import real
+
+    issues = [Issue(part="REMEMBER", where="tricky 2", problem="Claims B006 catches it; that is correct. No error.",
+                    correction="none", severity="minor"),
+              Issue(part="LEARN", where="types", problem="Says X | None replaces Optional; Optional still works.",
+                    correction="Say it's the newer style.", severity="minor")]
+    assert [i.where for i in real(issues)] == ["types"]
