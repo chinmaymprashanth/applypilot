@@ -97,25 +97,30 @@ drafts go to your clipboard). Optional `HUNTER_API_KEY` in `.env`: one email che
 Other commands: `schedule --at 07:30` (daily prepare via macOS launchd), `inbox`, `insights`, `eval-label`,
 `eval`, `status <id> <status>`, `rerender`, `tailor`, `check`. Run any with `--help`.
 
-## A lesson every morning
+## A lesson every morning: the 100-day AI engineer course
 
-At 6:30 a.m. (your time zone) AWS writes the day's lesson and emails it to you as a 10-15 page illustrated PDF:
-a 30-day course (`jobagent/learn/curriculum.yaml`) with two goals: a summer 2027 internship, and a full-time job
-AI is unlikely to replace that you enjoy. It revises skills already on your resume and adds the ones your target
-postings ask for (RAG, evaluation, tool use, MCP, TypeScript/React, Kubernetes, PyTorch, security, system design).
-Each lesson goes from plain words to the technical detail, with diagrams, runnable code, the day's step on one
-running project (an AI support assistant for a fictional customer), exercises with solutions, an interview
-problem, interview questions, and a Career corner: one role spotlighted each day (what the day looks like, why AI
-won't replace it, how to get an internship near it), so by day 30 you know which roles you like.
+At 6:30 a.m. (your time zone) AWS writes the day's lesson and emails it to you as an 18-25 page illustrated PDF:
+a 100-day course (`jobagent/learn/curriculum.yaml`) from rusty fundamentals to Applied / Agentic AI Engineer and
+Forward Deployed Engineer level, in four phases: foundations (Python, OOP, testing, how computers, networks and
+databases work, SQL, Docker, Git), ML + LLMs + RAG, agents + production AI (MCP, evals, guardrails, observability,
+cloud, Kubernetes, fine-tuning), and system design + interviews (LLD, HLD, LLM system design, forward-deployed
+skills). Three travel and sports projects are built by hand along the way (TripMind, Matchday Analyst, Fan Trip
+Planner), and ten "own your ApplyPilot" lessons teach from this repository's real source.
+
+Each lesson: a hook, sections from basic to interview depth with diagrams (including architecture graphs) and
+code, common mistakes, "would you use it here?" scenarios, today's build with a decision log, the day's DSA pattern
+with hints for today's two NeetCode 150 problems and full solutions to yesterday's, interview questions, tricky
+questions, flashcards, and spaced repetition (cards from 1, 3, 7, 14 and 30 days ago), with answers at the back.
 
 ```bash
 uv run python -m jobagent learn                 # progress
-uv run python -m jobagent learn --preview 5     # write day 5 here and open it (~$0.10; progress unchanged)
+uv run python -m jobagent learn --preview 5     # write day 5 here and open it (~$0.25; progress unchanged)
 uv run python -m jobagent learn --pause         # or --resume, --restart
 ```
 
-Claude writes each lesson in a fixed structure; code checks that the Python parses, that every link is on the
-curriculum's list of checked pages, and the length. A missed morning is retried the next day; no day is skipped.
+Claude writes each lesson in three parts (learn, practice, remember); code checks that Python parses, links come
+from the curriculum's checked list, each part is long enough, and the required pieces are there, and rewrites only
+a failing part. A missed morning is retried the next day; no day is skipped.
 
 ## Running in AWS (optional)
 

@@ -1,204 +1,270 @@
-"""The daily lesson: curriculum, the lesson checks, the PDF, the morning run and the email."""
+"""The 100-day course: curriculum, NeetCode schedule, lesson checks, spaced review, the PDF and the morning run."""
 
 import io
 import json
 import tarfile
 from datetime import date
+from pathlib import Path
 
 import pytest
 from pypdf import PdfReader
 
 from jobagent.learn import daily
-from jobagent.learn.lesson import (MIN_WORDS, Career, Code, Diagram, Exercise, Interview, LearnPart, Lesson, LessonWriter,
-                                   Link, Message, Node, Part, PracticePart, Pic, QA, Section, Snippet, Term, assemble,
-                                   check, load_curriculum, words)
+from jobagent.learn.lesson import (PART_WORDS, QA, Code, Diagram, Edge, Gotcha, Hint, LearnPart, Lesson, LessonWriter,
+                                   Link, Message, Node, Part, Pic, PracticePart, RememberPart, Scenario, Snippet,
+                                   Solved, Term, assemble, check, dsa_for, dsa_schedule, load_curriculum,
+                                   neetcode_order, source_files, spaced_review, text_words)
 from jobagent.learn.render import diagram_html, md, render_pdf
 
 CUR = load_curriculum()
 ALLOWED = set(CUR["allowed_links"])
-PARA = ("An embedding turns a piece of text into a list of numbers, so that texts with similar meaning end up "
-        "close together. That lets you search by meaning instead of exact words, which is what support staff need "
-        "when a customer writes 'my bike wobbles' and the article says 'wheel alignment'. ") * 9
+ROOT = Path(__file__).resolve().parent.parent
 
 
-def lesson(**over) -> Lesson:
-    sec = lambda i, lvl, diagram=None, code=None: Section(  # noqa: E731
-        heading=f"Part {i}", level=lvl, text=PARA, analogy="Like a library shelved by topic.", diagram=diagram,
-        code=code, try_it="Embed two sentences and compare them.")
+def words(n: int, topic: str = "an itinerary") -> str:
+    base = (f"When a traveller asks about {topic}, the system has to fetch the right facts, reason about them and "
+            "answer clearly, which is exactly why this idea matters for an AI engineer building real products. ")
+    out = []
+    while text_words(" ".join(out)) < n:
+        out.append(base)
+    return " ".join(out)
+
+
+def learn_part(**over) -> LearnPart:
+    pics = [
+        Pic(section=1, kind="steps", caption="From question to answer",
+            nodes=[Node(label="Ask", icon="✈️"), Node(label="Retrieve"), Node(label="Answer", detail="with citations")]),
+        Pic(section=2, kind="sequence", caption="One request", actors=["App", "Model", "Database"],
+            messages=[Message(from_actor=0, to_actor=1, text="question"), Message(from_actor=1, to_actor=2, text="look up")]),
+        Pic(section=3, kind="layers", caption="The stack", nodes=[Node(label="API"), Node(label="Service"), Node(label="Postgres")]),
+        Pic(section=4, kind="graph", caption="Architecture",
+            nodes=[Node(label="Users", icon="👥"), Node(label="Load balancer"), Node(label="API"), Node(label="Cache"),
+                   Node(label="Database")],
+            edges=[Edge(from_node=0, to_node=1), Edge(from_node=1, to_node=2, label="HTTP"), Edge(from_node=2, to_node=3),
+                   Edge(from_node=2, to_node=4, label="SQL")]),
+        Pic(section=5, kind="compare", caption="Options", columns=["Option", "When"],
+            rows=[["pgvector", "you already run Postgres"], ["FAISS", "in memory"]]),
+    ]
     base = dict(
-        title="Embeddings and vector search", subtitle="Search help articles by meaning.",
-        why_it_matters=PARA, you_already_know="You've used PostgreSQL and LangChain.",
-        sections=[
-            sec(1, "basic", Diagram(kind="steps", caption="From text to search", nodes=[
-                Node(label="Text", detail="a help article"), Node(label="Embed"), Node(label="Store"),
-                Node(label="Search", detail="nearest vectors")])),
-            sec(2, "basic", Diagram(kind="sequence", caption="One search", actors=["App", "Model", "Database"],
-                                    messages=[Message(from_actor=0, to_actor=1, text="embed question"),
-                                              Message(from_actor=0, to_actor=2, text="nearest 5")])),
-            sec(3, "intermediate", Diagram(kind="layers", caption="The stack", nodes=[
-                Node(label="API"), Node(label="Retriever"), Node(label="pgvector")])),
-            sec(4, "advanced", Diagram(kind="compare", caption="Options", columns=["Option", "When"],
-                                       rows=[["pgvector", "you already run Postgres"], ["FAISS", "in memory"]]),
-                Code(language="python", filename="search.py", code="def cosine(a, b):\n    return sum(x * y for x, y in zip(a, b))\n",
-                     walkthrough=["Dot product of two vectors."])),
-        ],
-        project_goal="Embed Brightline's help articles.", project_steps=["Install pgvector.", "Create the table."],
-        project_code=[Code(language="sql", filename="schema.sql", code="create extension vector;")],
-        project_check="Run `python search.py` and see three articles.",
-        exercises=[Exercise(level="basic", question=PARA[:200], hint="Think distance.", solution=PARA[:300])] * 4,
-        interview=Interview(pattern="Heaps", problem="Find the k closest points.", approach=PARA[:300],
-                            code=Code(language="python", code="import heapq\n\ndef k_closest(p, k):\n    return heapq.nsmallest(k, p)\n"),
-                            complexity="O(n log k)."),
-        interview_questions=[QA(question="What is an embedding?", answer=PARA[:300])] * 3,
-        recap=["Embeddings map meaning to numbers."] * 5,
-        glossary=[Term(term="Vector", meaning="A list of numbers.")] * 6,
-        further_reading=[Link(title="pgvector", url="https://github.com/pgvector/pgvector"),
-                         Link(title="Made up", url="https://example.com/fake")],
-        tomorrow="RAG: answers grounded in documents.",
-        career_corner=Career(role="ML engineer (search and retrieval)", day_in_the_role="Tunes search quality.",
-                             why_ai_cant_replace_it="Someone owns relevance for real users.",
-                             how_today_is_used="Embeddings power search.",
-                             internship_angle="Search for 'machine learning intern'.",
-                             ask_yourself="Do you enjoy measuring quality?"))
+        title="Hash maps and sets", subtitle="Look things up in O(1) and know when not to.", hook=words(90, "a lost bag"),
+        why_it_matters=words(100), you_already_know="Day 2: names and objects.",
+        sections=[Part(heading=f"Part {i}", level=lvl, text=words(420), analogy="Like a hotel key rack.",
+                       try_it="Time a lookup.") for i, lvl in enumerate(["basic"] * 3 + ["intermediate"] * 3 + ["advanced"], 1)],
+        pictures=pics,
+        snippets=[Snippet(section=1, language="python", filename="lookup.py",
+                          code="def find(d: dict[str, int], k: str) -> int | None:\n    return d.get(k)\n",
+                          walkthrough=["dict.get returns None when missing."])],
+        gotchas=[Gotcha(mistake="Using a list for lookups.", why="O(n) each time.", fix="Use a set or dict.")] * 5)
     base.update(over)
-    return Lesson(**base)
+    return LearnPart(**base)
 
 
-def split(l: Lesson) -> tuple[LearnPart, PracticePart]:
-    """The two parts Claude writes, from a whole lesson (the inverse of assemble)."""
-    learn = LearnPart(
-        title=l.title, subtitle=l.subtitle, why_it_matters=l.why_it_matters, you_already_know=l.you_already_know,
-        sections=[Part(heading=s.heading, level=s.level, text=s.text, analogy=s.analogy or "", try_it=s.try_it or "")
-                  for s in l.sections],
-        pictures=[Pic(section=i, **s.diagram.model_dump()) for i, s in enumerate(l.sections, 1) if s.diagram],
-        snippets=[Snippet(section=i, language=s.code.language, filename=s.code.filename or "", code=s.code.code,
-                          walkthrough=s.code.walkthrough) for i, s in enumerate(l.sections, 1) if s.code],
-        recap=l.recap, glossary=l.glossary, further_reading=l.further_reading, tomorrow=l.tomorrow)
-    practice = PracticePart(**l.model_dump(include={"project_goal", "project_steps", "project_code", "project_check",
-                                                     "exercises", "interview", "interview_questions", "career_corner"}))
-    return learn, practice
+def solved(name: str) -> Solved:
+    return Solved(problem=name, approach=words(90), complexity="O(n) time, O(n) space.",
+                  code=Code(language="python", code="def solve(nums: list[int]) -> bool:\n    return len(set(nums)) != len(nums)\n"))
 
 
-def fake(*lessons, seen=None):
-    """A stand-in for Claude: answers each part from the given lessons in turn."""
-    queue = {LearnPart: [split(x)[0] for x in lessons], PracticePart: [split(x)[1] for x in lessons]}
+def practice_part(day: int = 2, **over) -> PracticePart:
+    dsa = dsa_for(CUR, day)
+    base = dict(build_goal="Store expenses so lookups are O(1).", build_steps=[words(80)] * 6,
+                build_code=[Code(language="python", filename="ledger.py", code="EXPENSES: dict[str, float] = {}\n")],
+                build_check="Run `pytest` and see 5 passed.", decision_log=["Why a dict and not a list?"] * 3,
+                dsa_pattern=words(330), dsa_example=solved("Ransom Note"),
+                dsa_hints=[Hint(problem=p, hint="Count first.") for _, p in dsa["today"]],
+                yesterday=[solved(p) for _, p in dsa["yesterday"]])
+    base.update(over)
+    return PracticePart(**base)
+
+
+def remember_part(**over) -> RememberPart:
+    base = dict(
+        would_you_use=[Scenario(situation="A list of 10 airports checked once.", verdict="Don't use it",
+                                why=words(40))] * 5,
+        tricky=[QA(question=f"Tricky {i}?", answer=words(50)) for i in range(6)],
+        interview_questions=[QA(question=f"Interview {i}?", answer=words(70)) for i in range(5)],
+        flashcards=[QA(question=f"Card {i}?", answer=f"Answer {i}.") for i in range(10)],
+        recap=["Hashing makes lookups O(1) on average."] * 6, glossary=[Term(term="Hash", meaning=words(12))] * 8,
+        further_reading=[Link(title="Python tutorial", url="https://docs.python.org/3/tutorial/"),
+                         Link(title="Made up", url="https://example.com/fake")],
+        tomorrow="Functions, closures and decorators.")
+    base.update(over)
+    return RememberPart(**base)
+
+
+def lesson(day: int = 2) -> Lesson:
+    return assemble(learn_part(), practice_part(day), remember_part())
+
+
+def fake(*answers, seen=None):
+    """Stand-in for Claude: answers each part from the queues given (last answer repeats)."""
+    queues = {LearnPart: [], PracticePart: [], RememberPart: []}
+    for a in answers:
+        queues[type(a)].append(a)
 
     def call(system, content, schema):
         if seen is not None:
             seen.append((schema.__name__, json.loads(content)))
-        q = queue[schema]
+        q = queues[schema]
         return q.pop(0) if len(q) > 1 else q[0]
 
     return call
 
 
-# ---- the curriculum -----------------------------------------------------------------------------------------------
+# ---- the curriculum and the NeetCode schedule -------------------------------------------------------------------
 
 
-def test_curriculum_has_30_ordered_days_with_checked_links():
+def test_curriculum_covers_everything_in_100_days():
     days = CUR["days"]
-    assert [d["day"] for d in days] == list(range(1, 31))
+    assert [d["day"] for d in days] == list(range(1, 101))
+    assert [d["day"] for d in days if d["type"] == "review"] == list(range(7, 99, 7))
+    assert sum(d["type"] == "applypilot" for d in days) >= 8
+    text = " ".join(d["title"].lower() + " " + " ".join(d["concepts"]).lower() for d in days)
+    for topic in ("python", "oop", "solid", "pytest", "asyncio", "sql", "index", "transaction", "docker", "git",
+                  "overfitting", "precision", "neural", "embedding", "transformer", "prompt", "structured", "tool",
+                  "cost", "rag", "rerank", "vector", "agent", "langgraph", "mcp", "memory", "prompt injection",
+                  "opentelemetry", "terraform", "kubernetes", "fine-tun", "low-level design", "high-level design",
+                  "url shortener", "news feed", "llm system design", "forward deployed", "star"):
+        assert topic in text, topic
     for d in days:
-        assert d["kind"] in ("revise", "new") and d["title"] and d["concepts"] and d["project"] and d["dsa"]
         assert set(d["resources"]) <= ALLOWED, d["day"]
-    titles = " ".join(d["title"].lower() for d in days)
-    assert all(d.get("role") for d in days) and len({d["role"] for d in days}) >= 20  # many roles to compare
-    assert {"internship", "career"} <= set(CUR["goals"])
-    for topic in ("internship", "rag", "evaluat", "tool use", "mcp", "kubernetes", "pytorch", "react",
-                  "typescript", "security", "sql", "python"):
-        assert topic in titles, topic
+        for path in d.get("code", []):
+            assert (ROOT / path).exists(), path
 
 
-# ---- the lesson checks --------------------------------------------------------------------------------------------
+def test_projects_are_travel_and_sports():
+    p = " ".join(CUR["projects"].values()).lower()
+    assert "wikivoyage" in p and ("statsbomb" in p or "cricsheet" in p) and "fan trip planner" in p
 
 
-def test_a_good_lesson_passes():
-    l = lesson()
-    assert words(l) >= MIN_WORDS and check(l, ALLOWED) == []
+def test_all_150_neetcode_problems_two_a_day_then_revisit():
+    order = neetcode_order(CUR)
+    assert len(order) == 150 and len({p for _, p in order}) == 150
+    sched = dsa_schedule(CUR)
+    first_150 = [p for d in sorted(sched) for p in sched[d]][:150]
+    assert first_150 == order
+    last_new = next(d for d in sorted(sched) if sum(len(sched[x]) for x in sched if x <= d) >= 150)
+    assert last_new <= 90
+    assert all(sched[d] == [] for d in sched if d % 7 == 0)                     # review days: redo instead
+    assert dsa_for(CUR, 2)["yesterday"] == sched[1] and dsa_for(CUR, 8)["yesterday"] == []
+    assert dsa_for(CUR, 7)["redo"] and not dsa_for(CUR, 7)["today"]
+    assert not dsa_for(CUR, 50)["revisit"] and dsa_for(CUR, 95)["revisit"]
 
 
-@pytest.mark.parametrize("over,problem", [
-    ({"sections": lesson().sections[:3]}, "at least 4 sections"),
-    ({"why_it_matters": "x", "sections": [s.model_copy(update={"text": "short"}) for s in lesson().sections]},
-     "words"),
-])
-def test_lesson_rules(over, problem):
-    assert any(problem in p for p in check(lesson(**over), ALLOWED))
-
-
-def test_split_and_assemble_round_trip():
-    assert assemble(*split(lesson())) == lesson()
-
-
-def test_python_that_does_not_parse_rewrites_only_that_part_and_links_stay_on_the_checked_list():
-    bad = lesson(project_code=[Code(language="python", filename="broken.py", code="def f(:\n    pass")])
+def test_applypilot_days_read_the_real_source():
+    plan = next(d for d in CUR["days"] if d["type"] == "applypilot" and "jobagent/score/funnel.py" in d.get("code", []))
+    src = source_files(plan, ROOT)
+    assert "===== jobagent/score/funnel.py =====" in src and "def " in src
+    assert len(source_files(plan, ROOT, limit=1000)) < 1200                       # trimmed to fit
     seen = []
-    l = LessonWriter(fake(bad, lesson(), seen=seen), "RECORD", CUR).write(11)
-    assert [name for name, _ in seen] == ["LearnPart", "PracticePart", "PracticePart"]  # LEARN not paid for twice
-    assert "doesn't parse" in seen[2][1]["fix_these"][0] and seen[0][1]["plan"]["day"] == 11
-    assert seen[1][1]["today_sections"] == ["Part 1", "Part 2", "Part 3", "Part 4"]
-    assert l.project_code[0].language == "sql"
-    assert [x.url for x in l.further_reading] == ["https://github.com/pgvector/pgvector"]  # the made-up URL dropped
-    w = LessonWriter(fake(lesson()), "RECORD", CUR)
-    assert "Brightline" in w.system and "RECORD" in w.system
-    assert "summer 2027 internship" in w.system and "AI is unlikely to replace" in w.system
+    LessonWriter(fake(learn_part(), practice_part(plan["day"]), remember_part(), seen=seen), "R", CUR, ROOT).write(plan["day"])
+    assert "applypilot_source" in seen[0][1] and "own your ApplyPilot" in seen[0][1]["note"]
 
 
-def test_unknown_levels_and_diagram_kinds_are_tidied_not_crashed():
-    odd = lesson()
-    odd.sections[0].level = "Beginner"
-    odd.sections[1].diagram.kind = "mindmap"
-    check(odd, ALLOWED)
-    assert odd.sections[0].level == "intermediate" and odd.sections[1].diagram is None
+# ---- the lesson checks and the writer -------------------------------------------------------------------------
 
 
-def test_a_lesson_still_failing_is_sent_with_a_note_not_lost():
-    bad = lesson(project_code=[Code(language="python", code="def f(:")])
-    l = LessonWriter(fake(bad), "R", CUR).write(2)
+def test_a_good_lesson_passes_and_is_long_enough_for_20_pages():
+    parts = {"LEARN": learn_part(), "PRACTICE": practice_part(), "REMEMBER": remember_part()}
+    l = assemble(*parts.values())
+    assert check(l, dsa_for(CUR, 2), parts) == []
+    assert text_words(l) >= sum(lo for lo, _ in PART_WORDS.values())
+
+
+@pytest.mark.parametrize("parts,problem", [
+    ({"PRACTICE": practice_part(build_code=[Code(language="python", code="def f(:")])}, "PRACTICE: Python"),
+    ({"LEARN": learn_part(sections=[Part(heading="x", level="basic", text="short", analogy="", try_it="")] * 6)},
+     "LEARN: this part is"),
+    ({"LEARN": learn_part(pictures=learn_part().pictures[:2])}, "at least 4 diagrams"),
+    ({"PRACTICE": practice_part(yesterday=[])}, "solutions for yesterday's"),
+    ({"PRACTICE": practice_part(dsa_hints=[])}, "hints for today's"),
+    ({"REMEMBER": remember_part(flashcards=[QA(question="q", answer="a")] * 3)}, "8 flashcards"),
+    ({"LEARN": learn_part(pictures=[*learn_part().pictures[:4], Pic(section=5, kind="graph", caption="c",
+                                                                     nodes=[Node(label="A")], edges=[Edge(from_node=0, to_node=4)])])},
+     "edge to a node that doesn't exist"),
+])
+def test_lesson_rules(parts, problem):
+    full = {"LEARN": learn_part(), "PRACTICE": practice_part(), "REMEMBER": remember_part(), **parts}
+    problems = check(assemble(*full.values()), dsa_for(CUR, 2), full)
+    assert any(problem in p for p in problems), problems
+
+
+def test_only_the_failing_part_is_written_again_and_links_stay_on_the_checked_list():
+    bad = practice_part(build_code=[Code(language="python", code="def f(:")])
+    seen = []
+    l = LessonWriter(fake(learn_part(), bad, practice_part(), remember_part(), seen=seen), "RECORD", CUR, ROOT).write(2)
+    assert [n for n, _ in seen] == ["LearnPart", "PracticePart", "RememberPart", "PracticePart"]
+    assert "doesn't parse" in seen[3][1]["fix_these"][0]
+    assert seen[1][1]["dsa_today"] == ["Two Sum (Arrays & Hashing)", "Group Anagrams (Arrays & Hashing)"]
+    assert seen[1][1]["dsa_yesterday"][0].startswith("Contains Duplicate")
+    assert seen[1][1]["today_sections"][0] == "Part 1"
+    assert [x.url for x in l.further_reading] == ["https://docs.python.org/3/tutorial/"]
+    w = LessonWriter(fake(learn_part()), "RECORD", CUR, ROOT)
+    assert "RECORD" in w.system and "TripMind" in w.system and "rusty" in w.system
+
+
+def test_a_lesson_still_failing_is_sent_with_a_note():
+    bad = practice_part(build_code=[Code(language="python", code="def f(:")])
+    l = LessonWriter(fake(learn_part(), bad, remember_part()), "R", CUR, ROOT).write(2)
     assert "Note from ApplyPilot's checks" in l.recap[-1]
 
 
-def test_revise_days_say_so():
+def test_review_days_redo_the_week():
     seen = []
-    LessonWriter(fake(lesson(), seen=seen), "R", CUR).write(3)
-    assert seen[0][1]["kind"].startswith("revision of a skill already on the resume")
+    LessonWriter(fake(learn_part(), practice_part(7), remember_part(), seen=seen), "R", CUR, ROOT).write(7)
+    assert "review day" in seen[0][1]["note"].lower() and len(seen[0][1]["dsa_redo_this_week"]) == 12
 
 
-# ---- the PDF --------------------------------------------------------------------------------------------------------
+def test_spaced_review_brings_back_cards_from_1_3_7_14_and_30_days_ago():
+    old = {d: lesson().model_copy(update={"flashcards": [QA(question=f"D{d} q{i}", answer=f"a{i}") for i in range(10)]})
+           for d in range(1, 40)}
+    cards = spaced_review(40, old.get)
+    assert sorted({c.from_day for c in cards}) == [10, 26, 33, 37, 39] and len(cards) == 10
+    assert all(c.question.startswith(f"D{c.from_day} ") for c in cards)
+    assert spaced_review(1, old.get) == []
+    assert {c.question for c in spaced_review(40, old.get)} != {c.question for c in spaced_review(47, old.get)}
 
 
-def test_every_diagram_kind_draws_and_bad_arrows_are_ignored():
-    for s in lesson().sections:
-        html = str(diagram_html(s.diagram))
-        assert "<figure" in html and s.diagram.caption in html
-    weird = Diagram(kind="sequence", caption="c", actors=["A"], messages=[Message(from_actor=0, to_actor=5, text="x")])
-    assert "<svg" in str(diagram_html(weird))
-    assert str(diagram_html(None)) == ""
+# ---- the PDF --------------------------------------------------------------------------------------------------
 
 
-def test_footer_text_is_safe_in_css():
-    from jobagent.learn.render import css_text
+def test_every_diagram_kind_draws_including_architecture_graphs():
+    for p in learn_part().pictures:
+        html = str(diagram_html(Diagram(**p.model_dump(exclude={"section"}))))
+        assert "<figure" in html and p.caption in html
+    g = str(diagram_html(Diagram(**learn_part().pictures[3].model_dump(exclude={"section"}))))
+    assert "👥 Users" in g and "HTTP" in g and g.count("<path") >= 4
+    loop = Diagram(kind="graph", caption="cycle", nodes=[Node(label="A"), Node(label="B")],
+                   edges=[Edge(from_node=0, to_node=1), Edge(from_node=1, to_node=0), Edge(from_node=0, to_node=9)])
+    assert "<svg" in str(diagram_html(loop))                                     # cycles and bad edges don't crash
+    assert "<script>" not in str(md("hi <script>alert(1)</script>"))
+    from jobagent.learn.render import mdi
+    assert str(mdi("use `deque`")) == "use <code>deque</code>" and "<script>" not in str(mdi("<script>x</script>"))
 
-    assert str(css_text("Why AI Can't \"Replace\" It </style>")) == "Why AI Can\u2019t Replace It /style"
 
+def test_the_pdf_has_every_part_and_is_long():
+    from jobagent.config import ROOT as APP
 
-def test_lesson_text_cannot_inject_html():
-    assert "<script>" not in str(md("hello <script>alert(1)</script>"))
-
-
-def test_the_pdf_renders_with_everything_in_it(tmp_path):
-    from jobagent.config import ROOT
-
-    pdf = render_pdf(lesson(), 11, 30, CUR["days"][10], "Monday 1 December 2026", ROOT / "templates")
+    l = lesson(2)
+    l.spaced = spaced_review(10, lambda d: lesson())
+    pdf = render_pdf(l, 2, 100, CUR["days"][1], "Friday 4 December 2026", APP / "templates", dsa_for(CUR, 2))
     reader = PdfReader(io.BytesIO(pdf))
     text = "\n".join(p.extract_text() for p in reader.pages)
-    assert len(reader.pages) >= 8
-    for part in ("11 of 30 days", "Embeddings and vector search", "Build: Brightline Support Copilot", "Practice",
-                 "Solutions", "Glossary", "def cosine", "Career corner: ML engineer", "machine learning intern"):
+    assert len(reader.pages) >= 15
+    for part in ("2 of 100 days", "Hash maps and sets", "Common mistakes", "Would you use it?", "Build it yourself",
+                 "Why a dict and not a list?", "Two Sum", "Group Anagrams", "solved", "Interview corner", "Tricky questions",
+                 "Remember it", "Do you still remember?", "Recap", "Answers", "def find"):
         assert part in text, part
 
 
-# ---- the morning run and the email ----------------------------------------------------------------------------------
+def test_review_day_pdf_lists_the_week_to_redo():
+    from jobagent.config import ROOT as APP
+
+    pdf = render_pdf(lesson(7), 7, 100, CUR["days"][6], "d", APP / "templates", dsa_for(CUR, 7))
+    text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    assert "redo these from memory" in text and "Contains Duplicate" in text
+
+
+# ---- the morning run and the email ------------------------------------------------------------------------------
 
 
 class FakeStore:
@@ -221,54 +287,62 @@ class FakeSES:
 
 
 def test_next_day_rules():
-    today = date(2026, 12, 2)
-    assert daily.next_day({}, today, 30) == 1
-    assert daily.next_day({"sent": {"1": "2026-12-01"}}, today, 30) == 2
-    assert daily.next_day({"sent": {"1": "2026-12-02"}}, today, 30) is None           # already sent today
-    assert daily.next_day({"sent": {"1": "2026-12-01"}, "paused": True}, today, 30) is None
-    assert daily.next_day({"sent": {str(d): "2026-11-01" for d in range(1, 31)}}, today, 30) is None  # finished
+    today = date(2026, 12, 5)
+    assert daily.next_day({}, today, 100) == 1
+    assert daily.next_day({"sent": {"1": "2026-12-04"}}, today, 100) == 2
+    assert daily.next_day({"sent": {"1": "2026-12-05"}}, today, 100) is None
+    assert daily.next_day({"sent": {"1": "2026-12-04"}, "paused": True}, today, 100) is None
+    assert daily.next_day({"sent": {str(d): "2026-11-01" for d in range(1, 101)}}, today, 100) is None
 
 
-def test_morning_run_writes_renders_emails_and_records_the_day():
-    store, ses, written = FakeStore(), FakeSES(), []
+def test_the_new_course_keeps_its_own_progress():
+    assert daily.keys("ai-engineer-100") == ("learning/ai-engineer-100/progress.json", "learning/ai-engineer-100/day-")
+    assert daily.keys("fde-30")[0] == daily.PROGRESS_KEY
+
+
+def test_morning_run_writes_with_earlier_lessons_and_emails_the_pdf():
+    store, ses, calls = FakeStore(), FakeSES(), []
+    store.files["learning/progress.json"] = b'{"paused": true, "sent": {"1": "2026-12-01"}}'   # the old course
+    store.files["learning/ai-engineer-100/day-001.json"] = lesson(1).model_dump_json().encode()
+    store.files["learning/ai-engineer-100/progress.json"] = b'{"sent": {"1": "2026-12-04"}}'
 
     class W:
-        def write(self, day):
-            written.append(day)
-            return lesson()
+        def write(self, day, previous):
+            calls.append((day, previous(1) is not None, previous(3)))
+            return lesson(day)
 
-    out = daily.run(store, W(), lambda l, d: b"%PDF-1.7 fake", "me@example.com", date(2026, 12, 1), 30, ses)
-    assert out.startswith("sent day 1") and written == [1]
-    (mail,) = ses.sent
-    assert mail["FromEmailAddress"] == "me@example.com" and mail["Destination"] == {"ToAddresses": ["me@example.com"]}
-    raw = mail["Content"]["Raw"]["Data"].decode(errors="replace")
-    assert "Subject: Day 1/30: Embeddings and vector search" in raw and "application/pdf" in raw
-    assert "Day_01_Embeddings_and_vector_search.pdf" in raw
-    assert json.loads(store.files["learning/progress.json"])["sent"] == {"1": "2026-12-01"}
-    assert store.files["learning/day-01.pdf"].startswith(b"%PDF")
-    # Same morning again: nothing more is sent.
-    assert daily.run(store, W(), lambda l, d: b"%PDF", "me@example.com", date(2026, 12, 1), 30, ses).startswith("nothing")
-    assert len(ses.sent) == 1
+    out = daily.run(store, W(), lambda l, d: b"%PDF-1.7 fake", "me@example.com", date(2026, 12, 5), 100, ses)
+    assert out.startswith("sent day 2") and calls == [(2, True, None)]
+    raw = ses.sent[0]["Content"]["Raw"]["Data"].decode(errors="replace")
+    assert "Subject: Day 2/100: Hash maps and sets" in raw and "Day_002_Hash_maps_and_sets.pdf" in raw
+    assert "Two Sum" in raw and "application/pdf" in raw
+    assert json.loads(store.files["learning/ai-engineer-100/progress.json"])["sent"]["2"] == "2026-12-05"
+    assert store.files["learning/progress.json"] == b'{"paused": true, "sent": {"1": "2026-12-01"}}'  # untouched
 
 
 def test_a_failed_send_keeps_the_day_and_reuses_the_written_lesson():
     store, written = FakeStore(), []
 
     class W:
-        def write(self, day):
+        def write(self, day, previous):
             written.append(day)
-            return lesson()
+            return lesson(day)
 
     class Broken:
         def send_email(self, **kw):
             raise RuntimeError("SES down")
 
     with pytest.raises(RuntimeError):
-        daily.run(store, W(), lambda l, d: b"%PDF", "me@example.com", date(2026, 12, 1), 30, Broken())
-    assert "learning/progress.json" not in store.files                                  # day 1 not marked sent
+        daily.run(store, W(), lambda l, d: b"%PDF", "me@example.com", date(2026, 12, 4), 100, Broken())
     ses = FakeSES()
-    assert daily.run(store, W(), lambda l, d: b"%PDF", "me@example.com", date(2026, 12, 2), 30, ses).startswith("sent day 1")
-    assert written == [1] and len(ses.sent) == 1                                         # Claude not paid twice
+    assert daily.run(store, W(), lambda l, d: b"%PDF", "me@example.com", date(2026, 12, 5), 100, ses).startswith("sent day 1")
+    assert written == [1] and len(ses.sent) == 1
+
+
+def test_lessons_in_the_old_format_are_ignored_for_spaced_review():
+    store = FakeStore()
+    store.files["learning/ai-engineer-100/day-001.json"] = b'{"title": "old format"}'
+    assert daily.load_lesson(store, "learning/ai-engineer-100/day-", 1) is None
 
 
 def test_resume_record_is_read_from_the_archive_without_unpacking_everything():

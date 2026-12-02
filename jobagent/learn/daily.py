@@ -13,7 +13,14 @@ from email.message import EmailMessage
 
 from .lesson import Lesson
 
-PROGRESS_KEY = "learning/progress.json"
+PROGRESS_KEY = "learning/progress.json"   # the first (30-day) course, kept for its history
+
+
+def keys(course: str) -> tuple[str, str]:
+    """(progress key, lesson key prefix) for a course: each course keeps its own progress and lessons."""
+    if course == "fde-30":
+        return PROGRESS_KEY, "learning/day-"
+    return f"learning/{course}/progress.json", f"learning/{course}/day-"
 
 
 def next_day(progress: dict, today: date, total: int) -> int | None:
@@ -30,7 +37,7 @@ def next_day(progress: dict, today: date, total: int) -> int | None:
 def reading_minutes(lesson: Lesson) -> int:
     from .lesson import words
 
-    return max(10, round(words(lesson) / 180))
+    return max(15, round(words(lesson) / 160))
 
 
 def lesson_email(to: str, lesson: Lesson, day: int, total: int, pdf: bytes, today: date) -> EmailMessage:
@@ -39,8 +46,9 @@ def lesson_email(to: str, lesson: Lesson, day: int, total: int, pdf: bytes, toda
     msg["To"] = to
     msg["Subject"] = f"Day {day}/{total}: {lesson.title}"
     topics = "".join(f"<li>{_esc(s.heading)}</li>" for s in lesson.sections)
+    dsa_html = "".join(f"<li>{_esc(h.problem)}</li>" for h in lesson.dsa_hints) or "<li>Review day: redo this week's</li>"
     text = (f"Good morning! Day {day} of {total}: {lesson.title}\n\n{lesson.subtitle}\n\n"
-            f"Today you'll build: {lesson.project_goal}\n\nThe lesson is attached as a PDF "
+            f"Today you'll build: {lesson.build_goal}\n\nThe lesson is attached as a PDF "
             f"(about {reading_minutes(lesson)} minutes).")
     msg.set_content(text)
     msg.add_alternative(f"""<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#0f172a">
@@ -51,12 +59,11 @@ Day {day} of {total} · about {reading_minutes(lesson)} minutes</p>
 <p style="font-size:16px;color:#475569;margin:0 0 14px">{_esc(lesson.subtitle)}</p>
 <div style="background:#e5e7eb;border-radius:6px;height:8px;overflow:hidden"><div style="background:#6d28d9;height:8px;width:{round(100 * day / total)}%"></div></div>
 <p style="font-weight:700;margin:18px 0 4px">Today you'll learn</p><ul style="margin:0 0 12px">{topics}</ul>
-<p style="font-weight:700;margin:0 0 4px">Today you'll build</p><p style="margin:0 0 12px">{_esc(lesson.project_goal)}</p>
-<p style="font-weight:700;margin:0 0 4px">Interview pattern</p><p style="margin:0 0 12px">{_esc(lesson.interview.pattern)}</p>
-<p style="font-weight:700;margin:0 0 4px">Role spotlight</p><p style="margin:0 0 16px">{_esc(lesson.career_corner.role)}</p>
-<p>The full lesson, with diagrams, code, exercises and solutions, is the attached PDF.</p>
+<p style="font-weight:700;margin:0 0 4px">Today you'll build (by hand)</p><p style="margin:0 0 12px">{_esc(lesson.build_goal)}</p>
+<p style="font-weight:700;margin:0 0 4px">DSA today (1 hour, no AI)</p><ul style="margin:0 0 16px">{dsa_html}</ul>
+<p>The full lesson is the attached PDF: read it, then about 1 hour of DSA and 1-1.5 hours of building, by hand.</p>
 <p style="color:#64748b;font-size:12px">From ApplyPilot · {today.isoformat()}</p></div>""", subtype="html")
-    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"Day_{day:02d}_{_slug(lesson.title)}.pdf")
+    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"Day_{day:03d}_{_slug(lesson.title)}.pdf")
     return msg
 
 
@@ -72,22 +79,33 @@ def send_raw(msg: EmailMessage, ses=None) -> None:
                    Content={"Raw": {"Data": msg.as_bytes()}})
 
 
-def run(store, writer, render, email: str, today: date, total: int, ses=None) -> str:
+def load_lesson(store, prefix: str, day: int) -> Lesson | None:
+    raw = store.get_bytes(f"{prefix}{day:03d}.json")
+    if not raw:
+        return None
+    try:
+        return Lesson.model_validate_json(raw)
+    except ValueError:  # a lesson from an older format: no flashcards to bring back
+        return None
+
+
+def run(store, writer, render, email: str, today: date, total: int, ses=None, course: str = "ai-engineer-100") -> str:
     """The whole morning: returns what happened, for the logs."""
-    progress = json.loads(store.get_bytes(PROGRESS_KEY) or b"{}")
+    progress_key, prefix = keys(course)
+    progress = json.loads(store.get_bytes(progress_key) or b"{}")
     day = next_day(progress, today, total)
     if day is None:
         return "nothing to send today (already sent, paused or finished)"
-    cached = store.get_bytes(f"learning/day-{day:02d}.json")
-    lesson = Lesson.model_validate_json(cached) if cached else writer.write(day)
-    if not cached:
-        store.put_bytes(f"learning/day-{day:02d}.json", lesson.model_dump_json().encode(), "application/json")
+    lesson = load_lesson(store, prefix, day)
+    if lesson is None:
+        lesson = writer.write(day, lambda d: load_lesson(store, prefix, d))
+        store.put_bytes(f"{prefix}{day:03d}.json", lesson.model_dump_json().encode(), "application/json")
     pdf = render(lesson, day)
-    store.put_bytes(f"learning/day-{day:02d}.pdf", pdf, "application/pdf")
+    store.put_bytes(f"{prefix}{day:03d}.pdf", pdf, "application/pdf")
     send_raw(lesson_email(email, lesson, day, total, pdf, today), ses)
     progress.setdefault("sent", {})[str(day)] = today.isoformat()
     progress.setdefault("started", today.isoformat())
-    store.put_bytes(PROGRESS_KEY, json.dumps(progress, indent=1).encode(), "application/json")
+    store.put_bytes(progress_key, json.dumps(progress, indent=1).encode(), "application/json")
     return f"sent day {day}: {lesson.title}"
 
 
