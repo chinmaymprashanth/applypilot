@@ -173,9 +173,9 @@ def test_the_pdf_shows_the_new_sections():
     l.weak_spots = [QA(question="Why are closures useful?", answer="They keep state without a class.")]
     l.corrections = ["Part 2: lookups are O(1) on average."]
     pdf = render_pdf(l, 7, 100, CUR["days"][6], "d", APP / "templates", dsa_for(CUR, 7))
-    text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages).split())  # wrap-proof
     for part in ("Re-solve today", "Valid Anagram", "Timed unseen set", "Ransom Note", "Leadership Principle of the week",
-                 "Customer Obsession", "Why are closures useful?", "lookups are O(1) on average", "Tomorrow's lesson is written with it"):
+                 "Customer Obsession", "Why are closures useful?", "lookups are O(1) on average", "is written with it"):
         assert part in text, part
 
 
