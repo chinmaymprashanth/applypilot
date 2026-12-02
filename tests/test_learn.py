@@ -310,7 +310,7 @@ def test_morning_run_writes_with_earlier_lessons_and_emails_the_pdf():
     store.files["learning/ai-engineer-100/progress.json"] = b'{"sent": {"1": "2026-12-04"}}'
 
     class W:
-        def write(self, day, previous, feedback=None, today=None):
+        def write(self, day, previous, feedback=None, today=None, parts=None):
             calls.append((day, previous(1) is not None, previous(3)))
             return lesson(day)
 
@@ -327,7 +327,7 @@ def test_a_failed_send_keeps_the_day_and_reuses_the_written_lesson():
     store, written = FakeStore(), []
 
     class W:
-        def write(self, day, previous, feedback=None, today=None):
+        def write(self, day, previous, feedback=None, today=None, parts=None):
             written.append(day)
             return lesson(day)
 

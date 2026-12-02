@@ -238,8 +238,8 @@ def test_a_part_slightly_too_short_never_blocks_the_review():
     reviews, seen = [], []
     l = LessonWriter(fake(learn_part(), short, remember_part(), seen=seen), "R", CUR, ROOT,
                      reviewer=lambda text: reviews.append(text) or Review(issues=[])).write(2)
-    assert [n for n, _ in seen] == ["LearnPart", "PracticePart", "RememberPart", "PracticePart"]  # one rewrite
-    assert len(reviews) == 1 and "Note from" not in l.recap[-1]                                 # then accepted
+    assert [n for n, _ in seen] == ["LearnPart", "PracticePart", "RememberPart"]   # never paid to fix length
+    assert len(reviews) == 1 and "Note from" not in l.recap[-1]
 
 
 # ---- replying to the lesson email, and the study menu -----------------------------------------------------------
@@ -338,7 +338,7 @@ def test_the_morning_run_reads_replies_before_writing():
     store, order = FakeStore(), []
 
     class W:
-        def write(self, day, previous, feedback=None, today=None):
+        def write(self, day, previous, feedback=None, today=None, parts=None):
             order.append(("write", feedback.open_questions()))
             return lesson(day)
 
@@ -356,17 +356,107 @@ def test_the_morning_run_reads_replies_before_writing():
                      inbox=broken).startswith("sent day 2")                       # a Gmail hiccup never costs the lesson
 
 
-def test_study_suggests_by_day():
+def test_study_suggests_by_day_and_mocks_wait_for_the_end():
     from jobagent.learn import study as st
 
     review, normal = {"type": "review"}, {"type": "learn"}
-    assert st.suggest(review, date(2026, 12, 12), 0, "Ownership", False).kind == "coding"
-    assert st.suggest(review, date(2026, 12, 12), 1, "Ownership", False).kind == "behavioral"
+    assert st.suggest(review, date(2026, 12, 12), 0, "Ownership", False).action == "tell"      # no mocks yet
+    assert all(a.action != "mock" for a in st.menu(st.suggest(review, date(2026, 12, 12), 0, "Ownership", False)))
+    done = st.suggest(review, date(2027, 3, 13), 0, "Ownership", False, finished=True)
+    assert done.action == "mock" and done.kind == "coding"
+    assert st.suggest(normal, date(2027, 3, 13), 1, None, False, finished=True).kind == "behavioral"
+    assert "mock" in [a.action for a in st.menu(done, finished=True)]
     sunday = st.suggest(normal, date(2026, 12, 13), 0, "Ownership", False)
     assert sunday.action == "story" and "Ownership" in sunday.label
     assert st.suggest(normal, date(2026, 12, 13), 0, "Ownership", True).action == "tell"   # story already written
-    assert st.suggest(normal, date(2026, 12, 10), 0, "Ownership", False).action == "tell"
-    menu = st.menu(sunday)
-    assert [a.action for a in menu] == ["story", "tell", "mock", "progress"]
+    assert [a.action for a in st.menu(sunday)] == ["story", "tell", "progress"]
     assert st.course_day({"sent": {"1": "2026-12-04", "2": "2026-12-05"}}, date(2026, 12, 5), 100) == 2
     assert st.course_day({}, date(2026, 12, 5), 100) == 1
+
+
+# ---- writing overnight at half price -----------------------------------------------------------------------------
+
+
+class FakeBatches:
+    def __init__(self, statuses, results=()):
+        self.statuses, self.results_list, self.created, self.cancelled = list(statuses), list(results), [], []
+
+    def create(self, requests):
+        self.created.append(requests)
+        return type("B", (), {"id": "batch_1"})()
+
+    def retrieve(self, bid):
+        status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        return type("B", (), {"id": bid, "processing_status": status})()
+
+    def cancel(self, bid):
+        self.cancelled.append(bid)
+
+    def results(self, bid):
+        return self.results_list
+
+
+class FakeClient:
+    def __init__(self, batches):
+        self.messages = type("M", (), {"batches": batches})()
+
+
+def result(name, part):
+    usage = type("U", (), {"input_tokens": 1000, "output_tokens": 2000, "cache_read_input_tokens": 0,
+                           "cache_creation_input_tokens": 0, "server_tool_use": None})()
+    msg = type("Msg", (), {"usage": usage, "stop_reason": "end_turn",
+                           "content": [type("T", (), {"type": "text", "text": part.model_dump_json()})()]})()
+    return type("R", (), {"custom_id": name, "result": type("Res", (), {"type": "succeeded", "message": msg})()})()
+
+
+def test_overnight_submit_sends_three_parts_with_the_cheap_model_for_remember(tmp_path):
+    from jobagent.learn import daily, overnight
+
+    store = LocalStore(tmp_path)
+    batches = FakeBatches(["in_progress"])
+    w = LessonWriter(fake(learn_part()), "RECORD", CUR, ROOT)
+    out = daily.submit_overnight(store, w, lambda wr, day, fb, t, st, prefix: overnight.submit(
+        FakeClient(batches), wr, day, fb, t, st, prefix), DEC1, 100)
+    assert out == "submitted day 1: batch batch_1"
+    (requests,) = batches.created
+    models = {r["custom_id"]: r["params"]["model"] for r in requests}
+    assert models == {"LEARN": "claude-sonnet-5-5", "PRACTICE": "claude-sonnet-5-5", "REMEMBER": "claude-haiku-5-5"}
+    assert all(r["params"]["output_config"]["format"]["type"] == "json_schema" for r in requests)
+    assert json.loads(store.get_bytes("learning/ai-engineer-100/pending.json"))["day"] == 1
+
+
+def test_collect_returns_the_parts_or_nothing_when_late_or_stale(tmp_path):
+    from jobagent.learn import overnight
+
+    store, prefix = LocalStore(tmp_path), "learning/c/"
+    store.put_bytes(prefix + "pending.json", json.dumps({"day": 2, "date": "2026-12-02", "batch": "b",
+                                                         "models": overnight.PART_MODELS}).encode())
+    ready = FakeBatches(["in_progress", "ended"], [result("LEARN", learn_part()), result("REMEMBER", remember_part())])
+    parts = overnight.collect(FakeClient(ready), store, prefix, 2, date(2026, 12, 2), sleep=lambda s: None)
+    assert set(parts) == {"LEARN", "REMEMBER"}                         # PRACTICE missing: written directly later
+    assert overnight.collect(FakeClient(ready), store, prefix, 2, date(2026, 12, 2)) == {}   # used up
+    store.put_bytes(prefix + "pending.json", json.dumps({"day": 3, "date": "2026-12-03", "batch": "b",
+                                                         "models": overnight.PART_MODELS}).encode())
+    late = FakeBatches(["in_progress"])
+    assert overnight.collect(FakeClient(late), store, prefix, 3, date(2026, 12, 3), wait_minutes=1, poll_seconds=30,
+                             sleep=lambda s: None) == {} and late.cancelled == ["b"]
+    assert overnight.collect(FakeClient(late), store, prefix, 4, date(2026, 12, 4)) == {}    # a different day
+
+
+def test_parts_from_the_batch_are_not_written_again():
+    seen = []
+    LessonWriter(fake(learn_part(), practice_part(2), remember_part(), seen=seen), "R", CUR, ROOT).write(
+        2, parts={"LEARN": learn_part(), "REMEMBER": remember_part()})
+    assert [n for n, _ in seen] == ["PracticePart"]
+
+
+def test_the_cheap_model_writes_the_remember_part(monkeypatch):
+    from jobagent.learn import lesson as lesson_mod
+    from jobagent.learn.lesson import LearnPart, RememberPart, claude_call
+
+    models = []
+    monkeypatch.setattr("jobagent.llm.parse", lambda client, **kw: models.append(kw["model"]))
+    call = claude_call(None)
+    call("s", "c", LearnPart)
+    call("s", "c", RememberPart)
+    assert models == ["claude-sonnet-5-5", "claude-haiku-5-5"]

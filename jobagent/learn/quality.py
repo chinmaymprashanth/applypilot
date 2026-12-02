@@ -130,6 +130,6 @@ def claude_reviewer(client, model: str) -> Reviewer:
 
     def review(text: str) -> Review:
         return parse(client, model=model, schema=Review, system=REVIEW_SYSTEM, content=text, max_tokens=8000,
-                     effort="high", step="lesson review")
+                     effort="medium", step="lesson review")
 
     return review

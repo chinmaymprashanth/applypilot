@@ -259,7 +259,7 @@ class Snippet(Code):
 class Part(BaseModel):
     heading: str
     level: str = Field(description="basic, intermediate or advanced")
-    text: str = Field(description="the teaching, 280-420 words, Markdown paragraphs and lists; plain words first, then "
+    text: str = Field(description="the teaching, 250-380 words, Markdown paragraphs and lists; plain words first, then "
                                   "the precise technical version; concrete travel or sports examples")
     analogy: str = Field(description="an everyday comparison in 1-3 sentences, or empty")
     try_it: str = Field(description="a 2-5 minute thing to try right now, or empty")
@@ -272,7 +272,7 @@ class LearnPart(BaseModel):
                                   "today's topic matter")
     why_it_matters: str = Field(description="under 140 words: why AI engineers and top companies care; how it's tested")
     you_already_know: str = Field(description="under 100 words: what this builds on (earlier days, the reader's record)")
-    sections: list[Part] = Field(description="7-8 sections, from basic to advanced; the last one or two go deep "
+    sections: list[Part] = Field(description="6-7 sections, from basic to advanced; the last one or two go deep "
                                              "enough for a strong-company interview")
     pictures: list[Pic] = Field(description="5-7 diagrams, each attached to a section; at least 2 different kinds")
     snippets: list[Snippet] = Field(description="3-5 code examples attached to sections, under 35 lines each")
@@ -346,6 +346,9 @@ ALLOWED LINKS:
 {links}"""
 
 Call = Callable[[str, str, type], BaseModel]  # (system, content, schema) -> filled schema
+SCHEMAS = {"LEARN": LearnPart, "PRACTICE": PracticePart, "REMEMBER": RememberPart}
+# Which model writes each part: the cheapest model for flashcards and quizzes (the reviewer still checks them).
+PART_MODELS = {"LEARN": "claude-sonnet-5-5", "PRACTICE": "claude-sonnet-5-5", "REMEMBER": "claude-haiku-5-5"}
 
 
 def text_words(value) -> int:
@@ -508,7 +511,7 @@ class LessonWriter:
             content["leadership_principle"] = principle
         if principle or weak:
             content["length_note"] = ("This lesson also carries a Leadership Principle section and/or a weak-spot "
-                                      "re-teach, so keep LEARN to 6-7 sections to stay within 25 pages.")
+                                      "re-teach, so keep LEARN to 6 sections to stay within 25 pages.")
         if plan["type"] == "review":
             content["note"] = ("A review day: re-teach this week's ideas from a new angle, connect them, and quiz hard. "
                                "No new NeetCode problems today: the reader redoes this week's from memory.")
@@ -520,22 +523,35 @@ class LessonWriter:
                                "questions an interviewer would ask about it. Quote short pieces of the real code.")
         return content
 
+    def first_requests(self, day: int, feedback=None, today=None) -> dict[str, str]:
+        """The three parts' requests, for sending together (the overnight batch). Without LEARN's headings yet,
+        PRACTICE and REMEMBER follow the day's planned concepts."""
+        from datetime import date as _date
+
+        base = self._base(day, feedback, today or _date.today())
+        return {name: json.dumps({**base, "write": name}, ensure_ascii=False) for name in SCHEMAS}
+
+    def _base(self, day: int, feedback, today) -> dict:
+        titles = {d["day"]: d["title"] for d in self.curriculum["days"]}
+        weak = feedback.weak_spots(today, titles) if feedback else {}
+        asked = feedback.open_questions() if feedback else []
+        return self.content(day, weak, asked)
+
     def write(self, day: int, previous: Callable[[int], Lesson | None] = lambda d: None, feedback=None,
-              today=None) -> Lesson:
-        """Write, check, run the examples, review, and rewrite only what fails (at most 3 rounds in all)."""
+              today=None, parts: dict[str, BaseModel] | None = None) -> Lesson:
+        """Write, check, run the examples, review, and rewrite only what fails (at most 3 rounds in all).
+        parts: already-written parts (from the overnight batch); only missing or failing ones are written here."""
         from datetime import date as _date
 
         today = today or _date.today()
         dsa = dsa_for(self.curriculum, day)
         plan = day_plan(self.curriculum, day)
         principle = principle_for(self.curriculum, day)
-        titles = {d["day"]: d["title"] for d in self.curriculum["days"]}
-        weak = feedback.weak_spots(today, titles) if feedback else {}
         asked = feedback.open_questions() if feedback else []
-        base = self.content(day, weak, asked)
+        base = self._base(day, feedback, today)
         neetcode = {p for _, p in neetcode_order(self.curriculum)}
-        schemas = {"LEARN": LearnPart, "PRACTICE": PracticePart, "REMEMBER": RememberPart}
-        parts: dict[str, BaseModel] = {}
+        schemas = SCHEMAS
+        parts = dict(parts or {})
         problems: list[str] = []
         corrections: list[str] = []
         reviewed = False
@@ -557,8 +573,7 @@ class LessonWriter:
                              neetcode=neetcode)
             if asked and len(lesson.your_questions) < len(asked):
                 problems.append(f"REMEMBER: answer all {len(asked)} questions in reader_questions")
-            if attempt:  # a length miss gets one rewrite, then it's accepted
-                problems = [p for p in problems if SOFT not in p]
+            problems = [p for p in problems if SOFT not in p]  # length is guided by the prompt, never paid to fix
             hard = [p for p in problems if SOFT not in p]
             if not hard and self.run_code:
                 from .quality import run_examples
@@ -586,11 +601,14 @@ class LessonWriter:
         return lesson
 
 
-def claude_call(client, model: str) -> Call:
+def claude_call(client, model: str | None = None, models: dict[str, str] | None = None) -> Call:
+    """Claude for each part: models maps part names to models (PART_MODELS by default); model overrides all."""
     from ..llm import parse
 
+    by_schema = {SCHEMAS[k]: v for k, v in (models or PART_MODELS).items()}
+
     def call(system: str, content: str, schema: type) -> BaseModel:
-        return parse(client, model=model, schema=schema, system=system, content=content, max_tokens=16000,
-                     effort="medium", cache_system=True, step="daily lesson")
+        return parse(client, model=model or by_schema.get(schema, "claude-sonnet-5-5"), schema=schema, system=system,
+                     content=content, max_tokens=16000, effort="medium", cache_system=True, step="daily lesson")
 
     return call

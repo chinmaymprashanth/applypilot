@@ -97,6 +97,7 @@ resource "aws_iam_role_policy" "scheduler" {
         "${aws_ecs_task_definition.daily.arn_without_revision}:*",
         "${aws_ecs_task_definition.backup.arn_without_revision}:*",
         "${aws_ecs_task_definition.lesson.arn_without_revision}:*",
+        "${aws_ecs_task_definition.lesson_submit.arn_without_revision}:*",
       ] },
       # "Pass" the two badges above to the task it starts (and no other role).
       { Effect = "Allow", Action = "iam:PassRole", Resource = [aws_iam_role.execution.arn, aws_iam_role.task.arn] },

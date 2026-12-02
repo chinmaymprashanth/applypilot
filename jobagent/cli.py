@@ -922,8 +922,9 @@ def _lesson_parts(s, master_text: str | None = None):
 
     curriculum = load_curriculum()
     client = make_client(s.anthropic_api_key)
-    writer = LessonWriter(claude_call(client, s.model), record_text(master), curriculum,
-                          reviewer=claude_reviewer(client, s.review_model), run_code=True)
+    # Sonnet and Haiku write the parts (PART_MODELS); Sonnet reviews (Opus is kept for mock interviews).
+    writer = LessonWriter(claude_call(client), record_text(master), curriculum,
+                          reviewer=claude_reviewer(client, s.model), run_code=True)
     total = len(curriculum["days"])
 
     def render(lesson, day: int) -> bytes:
@@ -934,12 +935,12 @@ def _lesson_parts(s, master_text: str | None = None):
 
 
 @app.command("cloud-lesson", hidden=True)
-def cloud_lesson() -> None:
-    """The 6:30 task in AWS: write today's lesson, render the PDF, email it to you."""
+def cloud_lesson(submit: bool = typer.Option(False, "--submit", help="The 1:00 a.m. step: send to the half-price batch")) -> None:
+    """The lesson tasks in AWS: at 1:00 send today's lesson to the batch; at 6:30 collect, check, review, email."""
     import traceback
 
     from . import cloud
-    from .learn import daily
+    from .learn import daily, overnight
     from .llm import CREDITS_HELP, has_credits, make_client
 
     s = load_settings()
@@ -952,11 +953,20 @@ def cloud_lesson() -> None:
         raise typer.Exit(1)
     try:
         writer, render, curriculum = _lesson_parts(s, (store.read_member("master_resume.yaml") or b"").decode() or None)
-        typer.echo(daily.run(store, writer, render, email, today, len(curriculum["days"]),
-                             course=curriculum.get("course", "ai-engineer-100"), inbox=_reply_reader(s, curriculum)))
+        course = curriculum.get("course", "ai-engineer-100")
+        client = make_client(s.anthropic_api_key)
+        if submit:
+            typer.echo(daily.submit_overnight(
+                store, writer, lambda w, day, fb, t, st, prefix: overnight.submit(client, w, day, fb, t, st, prefix),
+                today, len(curriculum["days"]), course, inbox=_reply_reader(s, curriculum)))
+            return
+        home = daily.folder(course)
+        typer.echo(daily.run(store, writer, render, email, today, len(curriculum["days"]), course=course,
+                             inbox=_reply_reader(s, curriculum),
+                             collect=lambda day: overnight.collect(client, store, home, day, today)))
         _save_costs(s)
     except Exception:
-        if email:
+        if email and not submit:  # a failed 1:00 submit is fine: 6:30 writes the lesson directly
             cloud.send_email(email, f"ApplyPilot lesson {today}: it failed (tomorrow retries the same day)",
                              traceback.format_exc()[-3000:])
         raise
@@ -1013,14 +1023,15 @@ def learn(
     import json
     import subprocess
 
-    from .learn.daily import keys
+    from .learn.daily import folder, keys
     from .learn.feedback import Feedback, match_problem
     from .learn.lesson import load_curriculum, neetcode_order
 
     s = load_settings()
     curriculum = load_curriculum()
     course = curriculum.get("course", "ai-engineer-100")
-    progress_key, prefix = keys(course)
+    progress_key, _ = keys(course)
+    prefix = folder(course)
     _setup_logging(s.logs_dir)
     if preview:
         writer, render, curriculum = _lesson_parts(s)
@@ -1097,7 +1108,7 @@ def study() -> None:
     import json
 
     from .learn import study as st
-    from .learn.daily import keys
+    from .learn.daily import folder, keys
     from .learn.feedback import Feedback
     from .learn.lesson import day_plan, load_curriculum, neetcode_order
     from .learn.replies import apply_text, claude_parser
@@ -1108,7 +1119,8 @@ def study() -> None:
     _setup_logging(s.logs_dir)
     curriculum = load_curriculum()
     total = len(curriculum["days"])
-    progress_key, prefix = keys(curriculum.get("course", "ai-engineer-100"))
+    progress_key, _ = keys(curriculum.get("course", "ai-engineer-100"))
+    prefix = folder(curriculum.get("course", "ai-engineer-100"))
     store = _learning_store(s)
     today = date.today()
     while True:
@@ -1118,9 +1130,10 @@ def study() -> None:
         day = st.course_day(progress, today, total)
         plan = day_plan(curriculum, day)
         principle = st.week_principle(curriculum, day)
-        tip = st.suggest(plan, today, len(fb.mocks), principle, bool(bank.get(principle or "", [])))
+        finished = len(progress.get("sent") or {}) >= total
+        tip = st.suggest(plan, today, len(fb.mocks), principle, bool(bank.get(principle or "", [])), finished)
         typer.secho(f"\nDay {day} of {total} · {today.strftime('%A')} · {plan['title']}", bold=True)
-        actions = st.menu(tip)
+        actions = st.menu(tip, finished)
         choice = _pick("What would you like to do?", [("★ " if i == 0 else "") + a.label for i, a in enumerate(actions)])
         if choice is None:
             return
@@ -1156,7 +1169,7 @@ def study() -> None:
 def mock(kind: str = typer.Option("coding", help="coding, behavioral, design or ai")) -> None:
     """A mock interview in the terminal: Claude interviews you, follows up, then scores you."""
     from .learn import mock as m
-    from .learn.daily import keys
+    from .learn.daily import folder
     from .learn.feedback import Feedback
     from .learn.lesson import load_curriculum, neetcode_order
     from .learn.stories import load_bank
@@ -1181,7 +1194,7 @@ def mock(kind: str = typer.Option("coding", help="coding, behavioral, design or 
     m.show(result, typer.echo)
     path = m.save(result, s.output_dir / "mocks", date.today())
     store = _learning_store(s)
-    _, prefix = keys(curriculum.get("course", "ai-engineer-100"))
+    prefix = folder(curriculum.get("course", "ai-engineer-100"))
     fb = Feedback.load(store, prefix)
     fb.add_mock(kind, result.card.signal, result.card.summary, result.card.weak_topics, date.today())
     fb.save(store, prefix)

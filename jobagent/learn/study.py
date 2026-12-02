@@ -1,8 +1,9 @@
 """The `study` menu: knows which course day it is and suggests the right thing first.
 
-Review days (7, 14, ...) suggest a mock interview, rotating coding, behavioural, AI design, coding, system design.
-Sundays suggest the STAR story for the week's Leadership Principle. Other days suggest telling the course how the
-day went, in your own words (the same as replying to the lesson email).
+Sundays suggest the STAR story for the week's Leadership Principle; other days suggest telling the course how the
+day went, in your own words (the same as replying to the lesson email). Mock interviews start once the 100 days are
+done (you need the material first); after that, they are suggested, rotating coding, behavioural, AI design,
+coding and system design.
 """
 
 from __future__ import annotations
@@ -35,21 +36,23 @@ def course_day(progress: dict, today: date, total: int) -> int:
     return min(total, max(map(int, sent)))
 
 
-def suggest(plan: dict, today: date, mocks_done: int, principle: str | None, has_story: bool) -> Suggestion:
-    if plan["type"] == "review":
+def suggest(plan: dict, today: date, mocks_done: int, principle: str | None, has_story: bool,
+            finished: bool = False) -> Suggestion:
+    if finished:
         kind = MOCK_ROTATION[mocks_done % len(MOCK_ROTATION)]
-        return Suggestion("mock", f"Suggested for a review day: {MOCK_LABELS[kind]}", kind)
+        return Suggestion("mock", f"Suggested now the course is done: {MOCK_LABELS[kind]}", kind)
     if today.weekday() == 6 and principle and not has_story:
         return Suggestion("story", f"Suggested for Sunday: your STAR story for '{principle}'", principle)
     return Suggestion("tell", "Tell me how today went, in your own words")
 
 
-def menu(tip: Suggestion) -> list[Suggestion]:
-    """The suggestion first, then everything else (without repeating the suggestion)."""
+def menu(tip: Suggestion, finished: bool = False) -> list[Suggestion]:
+    """The suggestion first, then everything else (without repeating it). Mocks only once the course is done."""
     rest = [Suggestion("tell", "Tell me how today went, in your own words"),
             Suggestion("mock", "A mock interview (choose the kind)"),
             Suggestion("story", "Write a STAR story"),
             Suggestion("progress", "See my progress")]
+    rest = [r for r in rest if finished or r.action != "mock"]
     return [tip] + [r for r in rest if r.action != tip.action or r.action == "mock"]
 
 
