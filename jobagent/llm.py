@@ -56,6 +56,7 @@ def guard_credits(call):
 PRICES = {
     "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),   # the lesson reviewer and the mock interviewer
 }
 WEB_SEARCH_PRICE = 0.01  # $ per search ($10 per 1,000)
 BATCH_DISCOUNT = 0.5     # the Message Batches API bills tokens at half price
@@ -148,6 +149,18 @@ def parse(
     METER.record(step, model, response.usage)
     log.debug("llm usage: %s", response.usage)
     return response.parsed_output
+
+
+def chat(client: anthropic.Anthropic, *, model: str, system: str, messages: list[dict], max_tokens: int = 3000,
+         effort: str = "medium", step: str = "other") -> str:
+    """One conversational turn (plain text), metered like every other call."""
+    response = guard_credits(lambda: client.beta.messages.create(
+        model=model, max_tokens=max_tokens, system=system, messages=messages,
+        output_config={"effort": effort}, **_model_kwargs(model)))
+    if response.stop_reason == "refusal":
+        raise LLMError("The model declined this request.")
+    METER.record(step, model, response.usage)
+    return "".join(b.text for b in response.content if b.type == "text").strip()
 
 
 WEB_SEARCH = "web_search_20260209"      # with dynamic filtering: Sonnet / Opus

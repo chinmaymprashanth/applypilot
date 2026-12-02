@@ -49,7 +49,8 @@ def lesson_email(to: str, lesson: Lesson, day: int, total: int, pdf: bytes, toda
     dsa_html = "".join(f"<li>{_esc(h.problem)}</li>" for h in lesson.dsa_hints) or "<li>Review day: redo this week's</li>"
     text = (f"Good morning! Day {day} of {total}: {lesson.title}\n\n{lesson.subtitle}\n\n"
             f"Today you'll build: {lesson.build_goal}\n\nThe lesson is attached as a PDF "
-            f"(about {reading_minutes(lesson)} minutes).")
+            f"(about {reading_minutes(lesson)} minutes).\n\nTonight, just reply to this email: which problems you "
+            "solved or got stuck on, how many tricky questions you got right, and anything that confused you.")
     msg.set_content(text)
     msg.add_alternative(f"""<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;color:#0f172a">
 <div style="height:8px;border-radius:6px;background:linear-gradient(90deg,#6d28d9,#1a56db,#0d9488)"></div>
@@ -62,6 +63,10 @@ Day {day} of {total} · about {reading_minutes(lesson)} minutes</p>
 <p style="font-weight:700;margin:0 0 4px">Today you'll build (by hand)</p><p style="margin:0 0 12px">{_esc(lesson.build_goal)}</p>
 <p style="font-weight:700;margin:0 0 4px">DSA today (1 hour, no AI)</p><ul style="margin:0 0 16px">{dsa_html}</ul>
 <p>The full lesson is the attached PDF: read it, then about 1 hour of DSA and 1-1.5 hours of building, by hand.</p>
+<p style="background:#f5f3ff;border-left:4px solid #6d28d9;padding:10px 12px"><b>Tonight, just reply to this email</b>
+in your own words: what you understood, what you didn't, problems you solved or got stuck on, how many tricky
+questions you got right, what you want more of, and any questions. Tomorrow's lesson is written with it and answers
+your questions.</p>
 <p style="color:#64748b;font-size:12px">From ApplyPilot · {today.isoformat()}</p></div>""", subtype="html")
     msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"Day_{day:03d}_{_slug(lesson.title)}.pdf")
     return msg
@@ -89,8 +94,9 @@ def load_lesson(store, prefix: str, day: int) -> Lesson | None:
         return None
 
 
-def run(store, writer, render, email: str, today: date, total: int, ses=None, course: str = "ai-engineer-100") -> str:
-    """The whole morning: returns what happened, for the logs."""
+def run(store, writer, render, email: str, today: date, total: int, ses=None, course: str = "ai-engineer-100",
+        inbox=None) -> str:
+    """inbox(feedback) reads your replies to earlier lesson emails into the feedback before today's lesson."""
     progress_key, prefix = keys(course)
     progress = json.loads(store.get_bytes(progress_key) or b"{}")
     day = next_day(progress, today, total)
@@ -98,7 +104,19 @@ def run(store, writer, render, email: str, today: date, total: int, ses=None, co
         return "nothing to send today (already sent, paused or finished)"
     lesson = load_lesson(store, prefix, day)
     if lesson is None:
-        lesson = writer.write(day, lambda d: load_lesson(store, prefix, d))
+        from .feedback import Feedback
+
+        feedback = Feedback.load(store, prefix)
+        if inbox is not None:
+            try:
+                inbox(feedback)
+                feedback.save(store, prefix)
+            except Exception as e:  # noqa: BLE001 - a Gmail hiccup never costs you the lesson
+                import logging
+
+                logging.getLogger(__name__).warning("couldn't read lesson replies: %s", e)
+        lesson = writer.write(day, lambda d: load_lesson(store, prefix, d), feedback=feedback, today=today)
+        feedback.save(store, prefix)  # questions answered today are marked as answered
         store.put_bytes(f"{prefix}{day:03d}.json", lesson.model_dump_json().encode(), "application/json")
     pdf = render(lesson, day)
     store.put_bytes(f"{prefix}{day:03d}.pdf", pdf, "application/pdf")

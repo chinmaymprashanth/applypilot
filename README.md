@@ -112,11 +112,26 @@ code, common mistakes, "would you use it here?" scenarios, today's build with a 
 with hints for today's two NeetCode 150 problems and full solutions to yesterday's, interview questions, tricky
 questions, flashcards, and spaced repetition (cards from 1, 3, 7, 14 and 30 days ago), with answers at the back.
 
+**Telling the course how it went:** reply to the lesson email in your own words ("didn't get decorators, stuck on
+3Sum, solved Two Sum, 4/6 on the tricky questions, want more on Big-O, why are tuples faster than lists?"). The next
+morning, before the lesson is written, the reply is read (Gmail, read-only): stuck problems come back to re-solve
+after 3, 10 and 30 days, unclear topics are re-taught, "more on" topics go deeper, topics you now understand stop
+coming back, and your questions are answered in a "Your questions, answered" section.
+
+**Everything else is one menu:**
+
 ```bash
-uv run python -m jobagent learn                 # progress
-uv run python -m jobagent learn --preview 5     # write day 5 here and open it (~$0.25; progress unchanged)
-uv run python -m jobagent learn --pause         # or --resume, --restart
+uv run python -m jobagent study
 ```
+
+It knows today's lesson and suggests the right thing first: a mock interview on review days (rotating coding,
+behavioural, AI design and system design), your STAR story for the week's Leadership Principle on Sundays, and
+otherwise "tell me how today went" (the same as replying to the email). It also shows your progress.
+
+Every lesson is also checked by a stronger model (Claude Opus) for technical mistakes, and its self-contained
+Python examples are run in an isolated, credential-free process. Review days add a timed set of two unseen
+problems, and the first day of each week covers one of Amazon's Leadership Principles with a STAR outline built
+from your own record.
 
 Claude writes each lesson in three parts (learn, practice, remember); code checks that Python parses, links come
 from the curriculum's checked list, each part is long enough, and the required pieces are there, and rewrites only

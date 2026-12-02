@@ -918,8 +918,12 @@ def _lesson_parts(s, master_text: str | None = None):
 
     master = MasterResume.model_validate(yaml.safe_load(master_text)) if master_text \
         else load_master_resume(s.master_resume_path)
+    from .learn.quality import claude_reviewer
+
     curriculum = load_curriculum()
-    writer = LessonWriter(claude_call(make_client(s.anthropic_api_key), s.model), record_text(master), curriculum)
+    client = make_client(s.anthropic_api_key)
+    writer = LessonWriter(claude_call(client, s.model), record_text(master), curriculum,
+                          reviewer=claude_reviewer(client, s.review_model), run_code=True)
     total = len(curriculum["days"])
 
     def render(lesson, day: int) -> bytes:
@@ -949,7 +953,7 @@ def cloud_lesson() -> None:
     try:
         writer, render, curriculum = _lesson_parts(s, (store.read_member("master_resume.yaml") or b"").decode() or None)
         typer.echo(daily.run(store, writer, render, email, today, len(curriculum["days"]),
-                             course=curriculum.get("course", "ai-engineer-100")))
+                             course=curriculum.get("course", "ai-engineer-100"), inbox=_reply_reader(s, curriculum)))
         _save_costs(s)
     except Exception:
         if email:
@@ -958,49 +962,248 @@ def cloud_lesson() -> None:
         raise
 
 
+def _reply_reader(s, curriculum):
+    """Reads your replies to lesson emails (Gmail, read-only) into the course feedback."""
+    import tempfile
+
+    from .learn.lesson import neetcode_order
+    from .learn.replies import claude_parser, read_replies
+    from .llm import make_client
+    from .search import gmail
+
+    token = os.getenv("GMAIL_TOKEN")
+    if not token and not (s.data_dir / "gmail_token.json").exists():
+        return None
+    problems = [p for _, p in neetcode_order(curriculum)]
+
+    def inbox(feedback) -> None:
+        if token:
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+                f.write(token)
+            path = Path(f.name)
+        else:
+            path = s.data_dir / "gmail_token.json"
+        noted = read_replies(feedback, gmail.service(path), claude_parser(make_client(s.anthropic_api_key),
+                                                                           s.screen_model), problems)
+        typer.echo("From your replies: " + ("; ".join(noted) if noted else "nothing new"))
+
+    return inbox
+
+
+def _learning_store(s):
+    """Where the course keeps progress and feedback: your S3 bucket, or data/ without AWS."""
+    from . import cloud
+    from .learn.feedback import LocalStore
+
+    return _store() if cloud.bucket_name() else LocalStore(s.data_dir)
+
+
 @app.command()
 def learn(
-    preview: int = typer.Option(None, help="Write day N's lesson here and open it (about $0.25; progress unchanged)"),
+    preview: int = typer.Option(None, help="Write day N's lesson here and open it (about $0.35; progress unchanged)"),
     pause: bool = typer.Option(False, help="Stop the morning emails until --resume"),
     resume: bool = typer.Option(False, help="Start the morning emails again"),
     restart: bool = typer.Option(False, help="Start the course again from day 1 tomorrow"),
+    stuck: str = typer.Option(None, help="A NeetCode problem you got stuck on: it comes back after 3, 10 and 30 days"),
+    solved: str = typer.Option(None, help="A NeetCode problem you solved on your own"),
+    score: str = typer.Option(None, help="Your tricky-questions score for the latest lesson, e.g. 4/6"),
+    weak: str = typer.Option(None, help="A topic you feel weak on, e.g. 'decorators' or 'sharding'"),
 ) -> None:
-    """Your daily 7 a.m. lesson: progress, a local preview, pause or restart."""
+    """Your daily lesson: progress, what you got stuck on, quiz scores, a local preview, pause or restart."""
     import json
     import subprocess
 
     from .learn.daily import keys
-    from .learn.lesson import load_curriculum
+    from .learn.feedback import Feedback, match_problem
+    from .learn.lesson import load_curriculum, neetcode_order
 
     s = load_settings()
-    course = load_curriculum().get("course", "ai-engineer-100")
-    progress_key, _ = keys(course)
+    curriculum = load_curriculum()
+    course = curriculum.get("course", "ai-engineer-100")
+    progress_key, prefix = keys(course)
     _setup_logging(s.logs_dir)
     if preview:
         writer, render, curriculum = _lesson_parts(s)
-        typer.echo(f"Writing day {preview} (a few minutes)...")
+        typer.echo(f"Writing day {preview} (a few minutes: written, run, reviewed)...")
         lesson = writer.write(preview)
-        path = s.output_dir / "lessons" / f"day-{preview:02d}.pdf"
+        path = s.output_dir / "lessons" / f"day-{preview:03d}.pdf"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(render(lesson, preview))
         _save_costs(s)
         typer.echo(f"Saved {path}")
         subprocess.run(["open", str(path)])
         return
-    from . import cloud
-
-    if not cloud.bucket_name():
-        typer.secho("The morning lessons run in AWS; APPLYPILOT_BUCKET isn't set in .env.", fg="yellow")
-        return
-    store = _store()
+    store = _learning_store(s)
     progress = json.loads(store.get_bytes(progress_key) or b"{}")
+    sent = progress.get("sent") or {}
+    today = date.today()
+    if stuck or solved or score or weak:
+        fb = Feedback.load(store, prefix)
+        names = [p for _, p in neetcode_order(curriculum)]
+        for raw, record in ((stuck, fb.stuck), (solved, fb.solved)):
+            if raw:
+                name = match_problem(raw, names)
+                if name is None:
+                    typer.secho(f"'{raw}' isn't a NeetCode 150 problem I know; check the spelling.", fg="yellow")
+                    raise typer.Exit(1)
+                record(name, today)
+                typer.echo(f"Noted: {name} ({'stuck: back in 3, 10 and 30 days' if record == fb.stuck else 'solved'}).")
+        if score:
+            try:
+                got, out_of = (int(x) for x in score.split("/"))
+            except ValueError:
+                typer.secho("Give the score like 4/6.", fg="red")
+                raise typer.Exit(1)
+            day = max(map(int, sent)) if sent else 1
+            fb.score(day, got, out_of, today)
+            typer.echo(f"Noted: day {day}, {got}/{out_of}" + (". Its cards will come back more often." if got / max(1, out_of) < 0.6 else "."))
+        if weak:
+            fb.add_weak(weak, today)
+            typer.echo(f"Noted: '{weak}' will get a short re-teach in the next lessons.")
+        fb.save(store, prefix)
+        return
     if pause or resume or restart:
         if restart:
             progress = {}
         progress["paused"] = bool(pause)
         store.put_bytes(progress_key, json.dumps(progress, indent=1).encode(), "application/json")
-    sent = progress.get("sent") or {}
-    total = len(load_curriculum()["days"])
+        sent = progress.get("sent") or {}
+    total = len(curriculum["days"])
     state = "paused" if progress.get("paused") else "on"
     typer.echo(f"Morning lessons ({course}): {state}. Sent {len(sent)} of {total}"
                + (f"; last: day {max(map(int, sent))} on {sent[str(max(map(int, sent)))]}" if sent else "") + ".")
+    fb = Feedback.load(store, prefix)
+    stuck_now = [p for p, log in fb.dsa.items() if log.get("stuck")]
+    if stuck_now or fb.mocks:
+        typer.echo(f"Stuck problems in rotation: {len(stuck_now)}; mock interviews done: {len(fb.mocks)}.")
+
+
+def _pick(title: str, options, ask=input) -> int | None:
+    """Show a numbered menu; returns the 0-based choice, or None for Enter."""
+    typer.echo(f"\n{title}")
+    for i, label in enumerate(options, 1):
+        typer.echo(f"  {i}. {label}")
+    while True:
+        answer = ask("Type a number (Enter to finish): ").strip()
+        if not answer:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(options):
+            return int(answer) - 1
+
+
+@app.command()
+def study() -> None:
+    """One menu for the course: it knows today's lesson and suggests what to do first."""
+    import json
+
+    from .learn import study as st
+    from .learn.daily import keys
+    from .learn.feedback import Feedback
+    from .learn.lesson import day_plan, load_curriculum, neetcode_order
+    from .learn.replies import apply_text, claude_parser
+    from .learn.stories import load_bank
+    from .llm import make_client
+
+    s = load_settings()
+    _setup_logging(s.logs_dir)
+    curriculum = load_curriculum()
+    total = len(curriculum["days"])
+    progress_key, prefix = keys(curriculum.get("course", "ai-engineer-100"))
+    store = _learning_store(s)
+    today = date.today()
+    while True:
+        progress = json.loads(store.get_bytes(progress_key) or b"{}")
+        fb = Feedback.load(store, prefix)
+        bank = load_bank(s.data_dir / "story_bank.json")
+        day = st.course_day(progress, today, total)
+        plan = day_plan(curriculum, day)
+        principle = st.week_principle(curriculum, day)
+        tip = st.suggest(plan, today, len(fb.mocks), principle, bool(bank.get(principle or "", [])))
+        typer.secho(f"\nDay {day} of {total} · {today.strftime('%A')} · {plan['title']}", bold=True)
+        actions = st.menu(tip)
+        choice = _pick("What would you like to do?", [("★ " if i == 0 else "") + a.label for i, a in enumerate(actions)])
+        if choice is None:
+            return
+        act = actions[choice]
+        if act.action == "tell":
+            typer.echo("Type it all in one go, in your own words: what you understood, what you didn't, problems you "
+                       "solved or got stuck on, your score on the tricky questions, what you want more of, and any "
+                       "questions. Then press Enter.")
+            text = input("> ").strip()
+            if text:
+                noted = apply_text(fb, text, day, claude_parser(make_client(s.anthropic_api_key), s.screen_model),
+                                   [p for _, p in neetcode_order(curriculum)], today)
+                fb.save(store, prefix)
+                _save_costs(s)
+                typer.echo("Got it. For your next lessons:" + "".join(f"\n  • {n}" for n in noted) if noted
+                           else "Nothing to note there.")
+        elif act.action == "mock":
+            if act.kind:
+                mock(act.kind)
+            else:
+                kinds = ["coding", "behavioral", "design", "ai"]
+                k = _pick("Which kind?", [st.MOCK_LABELS[x] for x in kinds])
+                if k is not None:
+                    mock(kinds[k])
+        elif act.action == "story":
+            stories()
+        else:
+            for line in st.progress_lines(day, total, plan, fb, bank):
+                typer.echo(f"  {line}")
+
+
+@app.command()
+def mock(kind: str = typer.Option("coding", help="coding, behavioral, design or ai")) -> None:
+    """A mock interview in the terminal: Claude interviews you, follows up, then scores you."""
+    from .learn import mock as m
+    from .learn.daily import keys
+    from .learn.feedback import Feedback
+    from .learn.lesson import load_curriculum, neetcode_order
+    from .learn.stories import load_bank
+    from .llm import make_client
+    from .tailor.writer import record_text
+
+    if kind not in m.KINDS:
+        typer.secho(f"--kind must be one of {', '.join(m.KINDS)}", fg="red")
+        raise typer.Exit(1)
+    s = load_settings()
+    _setup_logging(s.logs_dir)
+    curriculum = load_curriculum()
+    client = make_client(s.anthropic_api_key)
+    bank = load_bank(s.data_dir / "story_bank.json")
+    lps = curriculum.get("leadership_principles") or ["Ownership"]
+    principle = min(lps, key=lambda p: len(bank.get(p, [])))  # practise where your bank is thinnest
+    result = m.run_mock(kind, m.claude_chat(client, s.review_model), m.claude_grade(client, s.review_model),
+                        record=record_text(load_master_resume(s.master_resume_path)),
+                        role="Applied AI / Forward Deployed Engineer", ask=input, echo=typer.echo,
+                        avoid=[p for _, p in neetcode_order(curriculum)], principle=principle,
+                        stories=m.stories_text(bank))
+    m.show(result, typer.echo)
+    path = m.save(result, s.output_dir / "mocks", date.today())
+    store = _learning_store(s)
+    _, prefix = keys(curriculum.get("course", "ai-engineer-100"))
+    fb = Feedback.load(store, prefix)
+    fb.add_mock(kind, result.card.signal, result.card.summary, result.card.weak_topics, date.today())
+    fb.save(store, prefix)
+    _save_costs(s)
+    typer.echo(f"Saved {path}. Weak topics go into your next lessons: {', '.join(result.card.weak_topics) or 'none'}.")
+
+
+@app.command()
+def stories() -> None:
+    """Your STAR story bank: write a story for a Leadership Principle and get it critiqued."""
+    from .learn.lesson import load_curriculum
+    from .learn.stories import claude_review, run_stories
+    from .llm import make_client
+
+    s = load_settings()
+    _setup_logging(s.logs_dir)
+    client = make_client(s.anthropic_api_key)
+    principles = [p.strip() for x in load_curriculum().get("leadership_principles") or [] for p in x.split(";")]
+    run_stories(s.data_dir / "story_bank.json", principles, claude_review(client, s.review_model), input, typer.echo,
+                date.today())
+    _save_costs(s)
+    if os.getenv("APPLYPILOT_BUCKET"):
+        from . import cloud
+
+        cloud.mark_dirty_if_synced(s.data_dir)  # goes up to AWS with your next apply or outreach
