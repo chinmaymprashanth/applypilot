@@ -910,7 +910,7 @@ def _lesson_parts(s, master_text: str | None = None):
     """(LessonWriter, render function, curriculum) built from your master resume."""
     import yaml
 
-    from .learn.lesson import LessonWriter, claude_call, day_plan, load_curriculum
+    from .learn.lesson import LessonWriter, claude_call, day_plan, dsa_for, load_curriculum
     from .learn.render import render_pdf
     from .llm import make_client
     from .profile import MasterResume
@@ -924,7 +924,7 @@ def _lesson_parts(s, master_text: str | None = None):
 
     def render(lesson, day: int) -> bytes:
         return render_pdf(lesson, day, total, day_plan(curriculum, day), date.today().strftime("%A %d %B %Y"),
-                          s.templates_dir)
+                          s.templates_dir, dsa_for(curriculum, day))
 
     return writer, render, curriculum
 
@@ -948,7 +948,8 @@ def cloud_lesson() -> None:
         raise typer.Exit(1)
     try:
         writer, render, curriculum = _lesson_parts(s, (store.read_member("master_resume.yaml") or b"").decode() or None)
-        typer.echo(daily.run(store, writer, render, email, today, len(curriculum["days"])))
+        typer.echo(daily.run(store, writer, render, email, today, len(curriculum["days"]),
+                             course=curriculum.get("course", "ai-engineer-100")))
         _save_costs(s)
     except Exception:
         if email:
@@ -959,7 +960,7 @@ def cloud_lesson() -> None:
 
 @app.command()
 def learn(
-    preview: int = typer.Option(None, help="Write day N's lesson here and open it (about $0.15; progress unchanged)"),
+    preview: int = typer.Option(None, help="Write day N's lesson here and open it (about $0.25; progress unchanged)"),
     pause: bool = typer.Option(False, help="Stop the morning emails until --resume"),
     resume: bool = typer.Option(False, help="Start the morning emails again"),
     restart: bool = typer.Option(False, help="Start the course again from day 1 tomorrow"),
@@ -968,9 +969,12 @@ def learn(
     import json
     import subprocess
 
-    from .learn.daily import PROGRESS_KEY
+    from .learn.daily import keys
+    from .learn.lesson import load_curriculum
 
     s = load_settings()
+    course = load_curriculum().get("course", "ai-engineer-100")
+    progress_key, _ = keys(course)
     _setup_logging(s.logs_dir)
     if preview:
         writer, render, curriculum = _lesson_parts(s)
@@ -989,16 +993,14 @@ def learn(
         typer.secho("The morning lessons run in AWS; APPLYPILOT_BUCKET isn't set in .env.", fg="yellow")
         return
     store = _store()
-    progress = json.loads(store.get_bytes(PROGRESS_KEY) or b"{}")
+    progress = json.loads(store.get_bytes(progress_key) or b"{}")
     if pause or resume or restart:
         if restart:
             progress = {}
         progress["paused"] = bool(pause)
-        store.put_bytes(PROGRESS_KEY, json.dumps(progress, indent=1).encode(), "application/json")
+        store.put_bytes(progress_key, json.dumps(progress, indent=1).encode(), "application/json")
     sent = progress.get("sent") or {}
-    from .learn.lesson import load_curriculum
-
     total = len(load_curriculum()["days"])
     state = "paused" if progress.get("paused") else "on"
-    typer.echo(f"Morning lessons: {state}. Sent {len(sent)} of {total}"
+    typer.echo(f"Morning lessons ({course}): {state}. Sent {len(sent)} of {total}"
                + (f"; last: day {max(map(int, sent))} on {sent[str(max(map(int, sent)))]}" if sent else "") + ".")

@@ -1,10 +1,14 @@
-"""One day's lesson: Claude writes it in a fixed structure; code checks it before it's rendered.
+"""One day of the 100-day course: Claude writes it in three parts; code checks it before it's rendered.
 
-The structure makes every lesson the same shape: plain words first, then the technical detail; an analogy, a
-diagram, code you can run, the day's step on the running project, exercises (solutions at the back), one
-interview problem, interview questions and a glossary. Checks: Python code must at least parse, links must be on
-the curriculum's list of checked pages, and the lesson must be long enough for 10-15 pages. A lesson that fails is
-sent back once with the reasons.
+LEARN     the teaching: a hook, sections from basic to advanced, diagrams, code, common mistakes
+PRACTICE  today's build (by hand), the decision log, the DSA pattern with a worked example, hints for today's
+          NeetCode problems and full solutions to yesterday's
+REMEMBER  "would you use this here?" scenarios, tricky questions, interview questions, flashcards, recap, glossary
+
+Code decides what Claude can't be trusted to: which NeetCode problems are today's (all 150 in order, 2 a day),
+which earlier flashcards come back for spaced repetition, and, on ApplyPilot days, the real source files to teach
+from. Checks: Python must parse, links must be on the checked list, each part must be long enough for the
+18-25 page lesson, and the required pieces must be there. Only a failing part is written again.
 """
 
 from __future__ import annotations
@@ -19,10 +23,14 @@ import yaml
 from pydantic import BaseModel, Field
 
 CURRICULUM = Path(__file__).with_name("curriculum.yaml")
-MIN_WORDS, MAX_WORDS = 2600, 4800   # about 10-15 pages with the diagrams, code and the career corner
+ROOT = Path(__file__).resolve().parent.parent.parent
+# Words per part (text only): together about 7,000-9,500 words, i.e. 18-25 pages with the diagrams and code.
+PART_WORDS = {"LEARN": (3000, 5000), "PRACTICE": (1400, 3000), "REMEMBER": (1100, 2500)}
+SPACED_GAPS = (1, 3, 7, 14, 30)   # days back that come up again for review
+CODE_CHARS = 28000                # how much of ApplyPilot's source a deep-dive lesson may read
 
 
-# ---- the curriculum -----------------------------------------------------------------------------------------------
+# ---- the curriculum and the NeetCode schedule -------------------------------------------------------------------
 
 
 def load_curriculum(path: Path = CURRICULUM) -> dict:
@@ -36,12 +44,62 @@ def day_plan(curriculum: dict, day: int) -> dict:
     raise KeyError(f"no day {day} in the curriculum (it has {len(curriculum['days'])})")
 
 
-# ---- the lesson's shape (what Claude fills in) -------------------------------------------------------------------
+def neetcode_order(curriculum: dict) -> list[tuple[str, str]]:
+    return [(pattern, p) for pattern, problems in curriculum["neetcode150"].items() for p in problems]
+
+
+def dsa_schedule(curriculum: dict, per_day: int = 2) -> dict[int, list[tuple[str, str]]]:
+    """Day -> its NeetCode problems: 2 a day in NeetCode's order on study days; review days get none (you redo
+    the week's instead). All 150 take about 75 study days; after that, study days revisit them from the start,
+    solved again from scratch."""
+    problems = neetcode_order(curriculum)
+    out: dict[int, list[tuple[str, str]]] = {}
+    i = 0
+    for d in curriculum["days"]:
+        if d["type"] == "review":
+            out[d["day"]] = []
+            continue
+        out[d["day"]] = [problems[(i + k) % len(problems)] for k in range(per_day)]
+        i += per_day
+    return out
+
+
+def dsa_for(curriculum: dict, day: int) -> dict:
+    """Today's problems, yesterday's (whose solutions today explains), and on review days the week's to redo."""
+    sched = dsa_schedule(curriculum)
+    total = len(neetcode_order(curriculum))
+    done_before = sum(len(v) for d, v in sched.items() if d < day)
+    week = [p for d in range(max(1, day - 6), day) for p in sched.get(d, [])]
+    today = sched.get(day, [])
+    return {"today": today, "yesterday": sched.get(day - 1, []), "redo": week if not today else [],
+            "revisit": bool(today) and done_before >= total,
+            "pattern": today[0][0] if today else (week[-1][0] if week else "Big-O and problem-solving")}
+
+
+def source_files(plan: dict, root: Path = ROOT, limit: int = CODE_CHARS) -> str:
+    """The real ApplyPilot files a deep-dive day teaches from, trimmed to fit."""
+    parts, used = [], 0
+    for rel in plan.get("code") or []:
+        path = root / rel
+        if not path.exists():
+            continue
+        text = path.read_text(errors="replace")
+        room = max(0, limit - used)
+        if room < 500:
+            break
+        chunk = text if len(text) <= room else text[:room] + "\n# ... (trimmed)"
+        parts.append(f"===== {rel} =====\n{chunk}")
+        used += len(chunk)
+    return "\n\n".join(parts)
+
+
+# ---- the lesson's shape ---------------------------------------------------------------------------------------
 
 
 class Node(BaseModel):
     label: str = Field(description="2-5 words")
-    detail: str | None = Field(None, description="optional, under 12 words")
+    detail: str = Field("", description="optional, under 12 words")
+    icon: str = Field("", description="optional single emoji that makes the picture friendlier")
 
 
 class Message(BaseModel):
@@ -50,13 +108,20 @@ class Message(BaseModel):
     text: str = Field(description="under 8 words")
 
 
+class Edge(BaseModel):
+    from_node: int = Field(description="index into nodes")
+    to_node: int
+    label: str = Field("", description="under 5 words, or empty")
+
+
 class Diagram(BaseModel):
-    kind: str = Field(
-        description="one of steps, layers, sequence, compare. "
-                    "steps: a left-to-right process (3-6 nodes); layers: a stack, top calls bottom (3-5 nodes); "
-                    "sequence: who sends what to whom (2-4 actors, 3-8 messages); compare: a small table")
+    kind: str = Field(description="one of: steps (a process, 3-6 nodes), layers (a stack, top calls bottom, 3-5 nodes), "
+                                  "sequence (who sends what to whom: actors + messages), graph (an architecture or "
+                                  "data-flow picture: nodes + edges, 3-9 nodes; use for system design), compare (a "
+                                  "small table: columns + rows)")
     caption: str = Field(description="one sentence saying what the picture shows")
-    nodes: list[Node] = Field(default_factory=list, description="for steps and layers")
+    nodes: list[Node] = Field(default_factory=list)
+    edges: list[Edge] = Field(default_factory=list, description="for graph")
     actors: list[str] = Field(default_factory=list, description="for sequence")
     messages: list[Message] = Field(default_factory=list, description="for sequence")
     columns: list[str] = Field(default_factory=list, description="for compare: 2-4 headings")
@@ -64,40 +129,49 @@ class Diagram(BaseModel):
 
 
 class Code(BaseModel):
-    language: str = Field(description="python, sql, bash, typescript, tsx, yaml, json, dockerfile or text")
-    filename: str | None = None
+    language: str = Field(description="python, sql, bash, typescript, tsx, yaml, json, dockerfile, hcl or text")
+    filename: str = Field("", description="file name, or empty")
     code: str = Field(description="complete and runnable where possible; under 45 lines")
     walkthrough: list[str] = Field(default_factory=list, description="2-5 short notes explaining the code")
 
 
 class Section(BaseModel):
     heading: str
-    level: str = Field(description="basic, intermediate or advanced")
-    text: str = Field(description="the teaching text, Markdown paragraphs and lists; plain words before jargon")
-    analogy: str | None = Field(None, description="an everyday comparison, when it helps")
+    level: str
+    text: str
+    analogy: str | None = None
     diagram: Diagram | None = None
     code: Code | None = None
-    try_it: str | None = Field(None, description="a 2-minute thing to try right now")
+    try_it: str | None = None
 
 
-class Exercise(BaseModel):
-    level: str = Field(description="basic, intermediate or advanced")
-    question: str
-    hint: str
-    solution: str = Field(description="a worked solution under 120 words; code in Markdown fences if needed")
+class Gotcha(BaseModel):
+    mistake: str = Field(description="a common mistake or misconception, one sentence")
+    why: str = Field(description="why it bites, 1-2 sentences")
+    fix: str = Field(description="what to do instead, 1-2 sentences")
 
 
-class Interview(BaseModel):
-    pattern: str
-    problem: str = Field(description="a classic interview problem for the pattern, stated fully")
-    approach: str = Field(description="the idea in plain words, then the trick")
+class Solved(BaseModel):
+    problem: str
+    approach: str = Field(description="the idea in plain words first, then the trick; 80-160 words")
     code: Code
-    complexity: str = Field(description="time and space, with one sentence why")
+    complexity: str
+
+
+class Hint(BaseModel):
+    problem: str
+    hint: str = Field(description="a nudge towards the pattern, NOT the solution; 1-3 sentences")
+
+
+class Scenario(BaseModel):
+    situation: str = Field(description="a concrete situation, ideally travel or sports tech, 1-3 sentences")
+    verdict: str = Field(description="Use it / Don't use it / It depends")
+    why: str = Field(description="the reasoning an expert would give, 2-4 sentences")
 
 
 class QA(BaseModel):
     question: str
-    answer: str = Field(description="a strong 2-4 sentence answer")
+    answer: str = Field(description="a strong, specific answer, 2-5 sentences")
 
 
 class Term(BaseModel):
@@ -110,130 +184,127 @@ class Link(BaseModel):
     url: str
 
 
-class Career(BaseModel):
-    role: str = Field(description="the day's role spotlight")
-    day_in_the_role: str = Field(description="under 90 words: a normal day, concretely (who they talk to, what they ship)")
-    why_ai_cant_replace_it: str = Field(description="under 90 words, honest: what stays human, what AI will take over")
-    how_today_is_used: str = Field(description="under 60 words: how today's skill shows up in this role")
-    internship_angle: str = Field(description="under 90 words: how a student gets a summer internship near this role: "
-                                              "titles to search, what interviews test, one concrete step this week")
-    ask_yourself: str = Field(description="one reflection question to discover whether you'd enjoy this work")
+class Spaced(BaseModel):
+    from_day: int
+    question: str
+    answer: str
 
 
 class Lesson(BaseModel):
     title: str
-    subtitle: str = Field(description="one sentence: what you'll be able to do after today")
-    why_it_matters: str = Field(description="1-2 paragraphs: why AI / FDE teams care, tied to the reader's goal")
-    you_already_know: str = Field(description="what from the reader's own record this builds on (only facts given)")
-    sections: list[Section] = Field(description="5-8 sections, from basic to advanced")
-    project_goal: str = Field(description="today's step on Brightline Support Copilot, one sentence")
-    project_steps: list[str] = Field(description="4-8 numbered build steps")
-    project_code: list[Code] = Field(description="1-3 files for today's step")
-    project_check: str = Field(description="how to tell it works: a command and the expected output")
-    exercises: list[Exercise] = Field(description="exactly 4: 2 basic, 1 intermediate, 1 advanced")
-    interview: Interview
-    interview_questions: list[QA] = Field(description="3 questions an interviewer would ask about today's topic")
-    recap: list[str] = Field(description="5-7 one-line takeaways")
-    glossary: list[Term] = Field(description="6-10 terms")
-    further_reading: list[Link] = Field(description="2-4 links, ONLY from the allowed list")
-    tomorrow: str = Field(description="one sentence teasing tomorrow's topic")
-    career_corner: Career
+    subtitle: str
+    hook: str
+    why_it_matters: str
+    you_already_know: str
+    sections: list[Section]
+    gotchas: list[Gotcha]
+    build_goal: str
+    build_steps: list[str]
+    build_code: list[Code]
+    build_check: str
+    decision_log: list[str]
+    dsa_pattern: str
+    dsa_example: Solved
+    dsa_hints: list[Hint]
+    yesterday: list[Solved]
+    would_you_use: list[Scenario]
+    tricky: list[QA]
+    interview_questions: list[QA]
+    flashcards: list[QA]
+    recap: list[str]
+    glossary: list[Term]
+    further_reading: list[Link]
+    tomorrow: str
+    spaced: list[Spaced] = Field(default_factory=list)   # added by code, not Claude
 
 
-# ---- what Claude actually fills in: two smaller parts (one big schema is too complex for strict outputs) --------
+# ---- what Claude fills in: three parts (one schema this size is too complex for strict outputs) ---------------
 
 
 class Pic(Diagram):
     section: int = Field(description="number of the section this picture belongs to (1 = first)")
 
 
-class Snippet(BaseModel):
+class Snippet(Code):
     section: int = Field(description="number of the section this code belongs to (1 = first)")
-    language: str = Field(description="python, sql, bash, typescript, tsx, yaml, json, dockerfile or text")
-    filename: str = Field(description="file name, or empty")
-    code: str = Field(description="complete and runnable where possible; under 45 lines")
-    walkthrough: list[str] = Field(description="2-5 short notes explaining the code")
 
 
 class Part(BaseModel):
     heading: str
     level: str = Field(description="basic, intermediate or advanced")
-    text: str = Field(description="the teaching text, 150-300 words, Markdown paragraphs and lists; plain words first")
-    analogy: str = Field(description="an everyday comparison in 1-2 sentences, or empty")
-    try_it: str = Field(description="a 2-minute thing to try right now, 1-2 sentences, or empty")
+    text: str = Field(description="the teaching, 300-480 words, Markdown paragraphs and lists; plain words first, then "
+                                  "the precise technical version; concrete travel or sports examples")
+    analogy: str = Field(description="an everyday comparison in 1-3 sentences, or empty")
+    try_it: str = Field(description="a 2-5 minute thing to try right now, or empty")
 
 
 class LearnPart(BaseModel):
     title: str
     subtitle: str = Field(description="one sentence: what you'll be able to do after today")
-    why_it_matters: str = Field(description="one paragraph, under 120 words, tied to the reader's two goals")
-    you_already_know: str = Field(description="under 90 words: what from the reader's record this builds on (only facts given)")
-    sections: list[Part] = Field(description="exactly 5 or 6 sections, from basic to advanced")
-    pictures: list[Pic] = Field(description="3-4 diagrams, each attached to a section")
-    snippets: list[Snippet] = Field(description="2-3 code examples, each attached to a section, under 30 lines each")
-    recap: list[str] = Field(description="5 one-line takeaways")
-    glossary: list[Term] = Field(description="6-8 terms")
-    further_reading: list[Link] = Field(description="2-4 links, ONLY from the allowed list")
-    tomorrow: str = Field(description="one sentence teasing tomorrow's topic")
+    hook: str = Field(description="80-150 words: a short real-feeling story or puzzle (travel or sports) that makes "
+                                  "today's topic matter")
+    why_it_matters: str = Field(description="under 140 words: why AI engineers and top companies care; how it's tested")
+    you_already_know: str = Field(description="under 100 words: what this builds on (earlier days, the reader's record)")
+    sections: list[Part] = Field(description="7-8 sections, from basic to advanced; the last one or two go deep "
+                                             "enough for a strong-company interview")
+    pictures: list[Pic] = Field(description="5-7 diagrams, each attached to a section; at least 2 different kinds")
+    snippets: list[Snippet] = Field(description="3-5 code examples attached to sections, under 35 lines each")
+    gotchas: list[Gotcha] = Field(description="5-6 common mistakes and misconceptions")
 
 
 class PracticePart(BaseModel):
-    project_goal: str = Field(description="today's step on Brightline Support Copilot, one sentence")
-    project_steps: list[str] = Field(description="4-6 build steps, one sentence each")
-    project_code: list[Code] = Field(description="1-2 files for today's step, under 40 lines each")
-    project_check: str = Field(description="how to tell it works: a command and the expected output")
-    exercises: list[Exercise] = Field(description="exactly 4: 2 basic, 1 intermediate, 1 advanced")
-    interview: Interview
-    interview_questions: list[QA] = Field(description="2-3 questions an interviewer would ask about today's topic")
-    career_corner: Career
+    build_goal: str = Field(description="today's step on the project, one sentence")
+    build_steps: list[str] = Field(description="5-8 steps to do BY HAND, one or two sentences each")
+    build_code: list[Code] = Field(description="1-3 starter files or key pieces (not the whole answer), under 40 lines")
+    build_check: str = Field(description="how to tell it works: a command and the expected output")
+    decision_log: list[str] = Field(description="3 'why X and not Y?' questions about today's build for the reader to "
+                                                "answer in their decision log")
+    dsa_pattern: str = Field(description="250-400 words teaching today's DSA pattern from zero: when to recognise it, "
+                                         "the template, common variations")
+    dsa_example: Solved = Field(description="a worked example of the pattern that is NOT one of today's problems")
+    dsa_hints: list[Hint] = Field(description="one hint for each of today's problems, in order")
+    yesterday: list[Solved] = Field(description="a full solution for each of yesterday's problems, in order")
 
 
-def assemble(learn: LearnPart, practice: PracticePart) -> Lesson:
-    sections = []
-    for i, p in enumerate(learn.sections, 1):
-        pic = next((x for x in learn.pictures if x.section == i), None)
-        snip = next((x for x in learn.snippets if x.section == i), None)
-        sections.append(Section(
-            heading=p.heading, level=p.level, text=p.text, analogy=p.analogy or None, try_it=p.try_it or None,
-            diagram=Diagram(**pic.model_dump(exclude={"section"})) if pic else None,
-            code=Code(language=snip.language, filename=snip.filename or None, code=snip.code,
-                      walkthrough=snip.walkthrough) if snip else None))
-    return Lesson(title=learn.title, subtitle=learn.subtitle, why_it_matters=learn.why_it_matters,
-                  you_already_know=learn.you_already_know, sections=sections, recap=learn.recap,
-                  glossary=learn.glossary, further_reading=learn.further_reading, tomorrow=learn.tomorrow,
-                  **practice.model_dump())
+class RememberPart(BaseModel):
+    would_you_use: list[Scenario] = Field(description="5 scenarios: would you use today's idea here, or not?")
+    tricky: list[QA] = Field(description="6 tricky questions that catch shallow understanding")
+    interview_questions: list[QA] = Field(description="5 questions as a strong company would ask them, with answers")
+    flashcards: list[QA] = Field(description="10 short flashcards (one fact each) for spaced repetition")
+    recap: list[str] = Field(description="6 one-line takeaways")
+    glossary: list[Term] = Field(description="8-12 terms")
+    further_reading: list[Link] = Field(description="3-5 links, ONLY from the allowed list")
+    tomorrow: str = Field(description="one sentence teasing tomorrow's topic")
 
 
-SYSTEM = """You are a patient, excellent teacher, a senior engineer who knows the whole tech field, and an honest
-career coach, writing one day of a 30-day course. The reader will read your lesson as a 10-15 page PDF at 7 a.m.
-with coffee. The course has two goals:
-1. INTERNSHIP: {internship}
-2. CAREER: {career}
-Make the reader enjoy learning: curiosity, real examples, small wins. Be honest about what AI will and won't
-automate; never hype.
+SYSTEM = """You are a world-class teacher and a senior AI engineer who has hired engineers at top companies. You are
+writing one day of a 100-day course that takes the reader from rusty fundamentals to the level of an Applied /
+Agentic AI Engineer or Forward Deployed Engineer at a strong company. The reader reads your lesson as an 18-25 page
+PDF at 7 a.m., then spends about 3 hours practising (DSA by hand, building by hand).
+
+GOALS: {internship} {career}
+READER: {reader}
 
 How to teach:
-- Start each idea in plain words a beginner understands, then add the technical detail and the jargon. Sections
-  go from basic to intermediate to advanced.
-- Use everyday analogies and concrete examples. Short paragraphs. Friendly, never condescending, no filler.
-- Everything is tied to the running project, Brightline Support Copilot (see PROJECT); today's code continues
-  from earlier days.
-- Code must be correct, complete and runnable where possible (Python 3.12). Prefer the standard library, FastAPI,
-  Pydantic, psycopg, the anthropic SDK, pytest. No secrets in code: read keys from environment variables.
-- Use diagrams where a picture helps (at least 3 in the lesson), and keep them simple.
-- career_corner spotlights the day's role (plan.role): concrete and honest, with trade-offs, and an internship
-  angle for a student looking for summer 2027 internships. Never claim salaries or statistics you can't support.
-- "you_already_know" uses ONLY facts from the reader's RECORD below; never invent experience.
+- Start every idea in plain words a beginner understands, then make it precise and technical, then go deep enough
+  for a strong-company interview. Never stop at the basics.
+- Make it stick: concrete travel and sports-tech examples, analogies, surprising facts, "why does this work?",
+  common mistakes, and contrasts ("X vs Y: when each wins").
+- Make it engaging and visual: varied diagrams (steps, layers, sequence, graph for architectures, compare tables),
+  short paragraphs, emoji icons on diagram nodes where they help. Never boring, never condescending, no filler.
+- Code must be correct and runnable (Python 3.12 unless the topic needs another language), clean, typed, and
+  idiomatic. No secrets in code: read keys from environment variables.
+- The reader builds the projects BY HAND, so give steps, starter code and checks, not the finished project.
+- Be honest about trade-offs and about what AI tools do well and badly.
+- "you_already_know" uses only facts from the reader's RECORD or earlier days; never invent experience.
 - further_reading: only URLs from ALLOWED LINKS, copied exactly.
-- The lesson is written in two parts: LEARN (the teaching) and PRACTICE (the build step, exercises and interview
-  prep, career corner). Write only the part asked for. Length: LEARN about 1,700-2,200 words; PRACTICE about
-  1,000-1,300 words. The whole lesson must fit 10-15 pages, so be concise: no repetition between sections.
+- The lesson is written in three parts: LEARN, PRACTICE and REMEMBER. Write only the part asked for.
+
+PROJECTS:
+{projects}
 
 READER'S RECORD:
 {record}
-
-PROJECT:
-{project}
 
 ALLOWED LINKS:
 {links}"""
@@ -241,110 +312,178 @@ ALLOWED LINKS:
 Call = Callable[[str, str, type], BaseModel]  # (system, content, schema) -> filled schema
 
 
-def words(lesson: Lesson) -> int:
-    """Words of lesson text (not the field names)."""
-    def texts(v):
-        if isinstance(v, str):
-            yield v
-        elif isinstance(v, dict):
-            for x in v.values():
-                yield from texts(x)
-        elif isinstance(v, list):
-            for x in v:
-                yield from texts(x)
+def text_words(value) -> int:
+    """Words of text in any model or structure (not the field names)."""
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if isinstance(value, str):
+        return len(re.findall(r"\w+", value))
+    if isinstance(value, dict):
+        return sum(text_words(v) for v in value.values())
+    if isinstance(value, list):
+        return sum(text_words(v) for v in value)
+    return 0
 
-    return sum(len(re.findall(r"\w+", t)) for t in texts(lesson.model_dump()))
+
+words = text_words
+
+
+def assemble(learn: LearnPart, practice: PracticePart, remember: RememberPart) -> Lesson:
+    sections = []
+    for i, p in enumerate(learn.sections, 1):
+        pic = next((x for x in learn.pictures if x.section == i), None)
+        snip = next((x for x in learn.snippets if x.section == i), None)
+        sections.append(Section(
+            heading=p.heading, level=p.level, text=p.text, analogy=p.analogy or None, try_it=p.try_it or None,
+            diagram=Diagram(**pic.model_dump(exclude={"section"})) if pic else None,
+            code=Code(**snip.model_dump(exclude={"section"})) if snip else None))
+    return Lesson(title=learn.title, subtitle=learn.subtitle, hook=learn.hook, why_it_matters=learn.why_it_matters,
+                  you_already_know=learn.you_already_know, sections=sections, gotchas=learn.gotchas,
+                  **practice.model_dump(), **remember.model_dump())
 
 
 LEVELS = ("basic", "intermediate", "advanced")
-KINDS = ("steps", "layers", "sequence", "compare")
+KINDS = ("steps", "layers", "sequence", "graph", "compare")
 
 
-def normalise(lesson: Lesson) -> None:
-    """Free-text choices back to the known values (the schema keeps them as text to stay small)."""
-    for item in [*lesson.sections, *lesson.exercises]:
-        item.level = item.level.strip().lower() if item.level.strip().lower() in LEVELS else "intermediate"
+def _codes(lesson: Lesson) -> list[tuple[str, Code]]:
+    """Every code block, tagged with the part that wrote it."""
+    return ([("LEARN", s.code) for s in lesson.sections if s.code]
+            + [("PRACTICE", c) for c in lesson.build_code]
+            + [("PRACTICE", lesson.dsa_example.code)] + [("PRACTICE", y.code) for y in lesson.yesterday])
+
+
+def check(lesson: Lesson, dsa: dict, parts: dict[str, BaseModel] | None = None) -> list[str]:
+    """Problems with a lesson, each tagged with the part that must be rewritten; empty when it may be sent."""
     for s in lesson.sections:
+        s.level = s.level.strip().lower() if s.level.strip().lower() in LEVELS else "intermediate"
         if s.diagram and s.diagram.kind.strip().lower() not in KINDS:
-            s.diagram = None  # an unknown kind of picture is left out rather than drawn wrong
+            s.diagram = None
         elif s.diagram:
             s.diagram.kind = s.diagram.kind.strip().lower()
-    for c in [s.code for s in lesson.sections if s.code] + list(lesson.project_code) + [lesson.interview.code]:
-        c.language = c.language.strip().lower() or "text"
-
-
-def check(lesson: Lesson, allowed_links: set[str]) -> list[str]:
-    """Problems with a lesson; empty when it may be sent."""
-    normalise(lesson)
     problems = []
-    codes = [s.code for s in lesson.sections if s.code] + list(lesson.project_code) + [lesson.interview.code]
-    practice_codes = {id(c) for c in list(lesson.project_code) + [lesson.interview.code]}
-    for c in codes:
+    for part, c in _codes(lesson):
+        c.language = (c.language or "text").strip().lower()
         if c.language == "python":
             try:
                 ast.parse(c.code)
             except SyntaxError as e:
-                part = "PRACTICE: " if id(c) in practice_codes else ""
-                problems.append(f"{part}Python in {c.filename or 'a code block'} doesn't parse: {e.msg} (line {e.lineno})")
-    n = words(lesson)
-    if n < MIN_WORDS:
-        problems.append(f"the lesson is {n} words; write {MIN_WORDS}-{MAX_WORDS} (about 10-15 pages)")
-    if n > MAX_WORDS:
-        problems.append(f"the lesson is {n} words; keep it under {MAX_WORDS}")
-    if len(lesson.sections) < 4:
-        problems.append("use at least 4 sections, from basic to advanced")
-    if sum(bool(s.diagram) for s in lesson.sections) < 2:
-        problems.append("include at least 2 diagrams")
+                problems.append(f"{part}: Python in {c.filename or 'a code block'} doesn't parse: {e.msg} "
+                                f"(line {e.lineno})")
+    for name, part in (parts or {}).items():
+        lo, hi = PART_WORDS[name]
+        n = text_words(part)
+        if n < lo:
+            problems.append(f"{name}: this part is {n} words; write {lo}-{hi} (the lesson must be 18-25 pages)")
+        elif n > hi:
+            problems.append(f"{name}: this part is {n} words; keep it under {hi}")
+    if len(lesson.sections) < 6:
+        problems.append("LEARN: use at least 6 sections, from basic to advanced")
+    if sum(bool(s.diagram) for s in lesson.sections) < 4:
+        problems.append("LEARN: include at least 4 diagrams, attached to sections")
     for s in lesson.sections:
         d = s.diagram
         if d and d.kind == "sequence" and any(max(m.from_actor, m.to_actor) >= len(d.actors) for m in d.messages):
-            problems.append(f"diagram in '{s.heading}': a message points to an actor that doesn't exist")
+            problems.append(f"LEARN: diagram in '{s.heading}' points to an actor that doesn't exist")
+        if d and d.kind == "graph" and any(max(e.from_node, e.to_node) >= len(d.nodes) for e in d.edges):
+            problems.append(f"LEARN: diagram in '{s.heading}' has an edge to a node that doesn't exist")
+    if len(lesson.yesterday) != len(dsa["yesterday"]):
+        problems.append(f"PRACTICE: give exactly {len(dsa['yesterday'])} solutions for yesterday's problems")
+    if len(lesson.dsa_hints) != len(dsa["today"]):
+        problems.append(f"PRACTICE: give exactly {len(dsa['today'])} hints for today's problems")
+    if len(lesson.flashcards) < 8:
+        problems.append("REMEMBER: write at least 8 flashcards")
+    if len(lesson.would_you_use) < 3 or len(lesson.tricky) < 4:
+        problems.append("REMEMBER: at least 3 'would you use it' scenarios and 4 tricky questions")
     return problems
 
 
-def clean_links(lesson: Lesson, allowed_links: set[str]) -> None:
-    """Drop any further-reading link that isn't on the checked list (never send a made-up URL)."""
-    lesson.further_reading = [x for x in lesson.further_reading if x.url in allowed_links]
+def clean_links(lesson: Lesson, allowed: set[str]) -> None:
+    """Drop any link that isn't on the checked list (never send a made-up URL)."""
+    lesson.further_reading = [x for x in lesson.further_reading if x.url in allowed]
+
+
+def spaced_review(day: int, previous: Callable[[int], Lesson | None], per_day: int = 2) -> list[Spaced]:
+    """Flashcards from 1, 3, 7, 14 and 30 days ago, so each idea comes back just as it's being forgotten."""
+    out = []
+    for gap in SPACED_GAPS:
+        earlier = day - gap
+        if earlier < 1:
+            continue
+        lesson = previous(earlier)
+        if lesson is None or not lesson.flashcards:
+            continue
+        cards = lesson.flashcards
+        for k in range(min(per_day, len(cards))):
+            card = cards[(day * 3 + k * 5) % len(cards)]  # a different pair each time a day comes back
+            if card.question not in {s.question for s in out}:
+                out.append(Spaced(from_day=earlier, question=card.question, answer=card.answer))
+    return out
 
 
 class LessonWriter:
-    def __init__(self, call: Call, record: str, curriculum: dict | None = None):
-        self.call = call
+    def __init__(self, call: Call, record: str, curriculum: dict | None = None, root: Path = ROOT):
+        self.call, self.root = call, root
         self.curriculum = curriculum or load_curriculum()
         self.allowed = set(self.curriculum.get("allowed_links") or [])
-        project = self.curriculum["project"]
         goals = self.curriculum.get("goals") or {}
-        self.system = SYSTEM.format(record=record, project=f"{project['name']}: {project['customer']}",
-                                    links="\n".join(sorted(self.allowed)), internship=goals.get("internship", ""),
-                                    career=goals.get("career", ""))
+        projects = "\n".join(f"- {v}" for v in (self.curriculum.get("projects") or {}).values())
+        self.system = SYSTEM.format(record=record, projects=projects, links="\n".join(sorted(self.allowed)),
+                                    internship=goals.get("internship", ""), career=goals.get("career", ""),
+                                    reader=self.curriculum.get("reader", ""))
 
-    def write(self, day: int) -> Lesson:
+    def content(self, day: int) -> dict:
         plan = day_plan(self.curriculum, day)
-        done = [d for d in self.curriculum["days"] if d["day"] < day]
+        dsa = dsa_for(self.curriculum, day)
+        days = self.curriculum["days"]
         content = {
-            "day": day, "of": len(self.curriculum["days"]), "plan": plan,
-            "earlier_days": [f"Day {d['day']}: {d['title']} (built: {d['project']})" for d in done[-29:]],
-            "kind": "revision of a skill already on the resume: go deeper and make it interview-ready"
-                    if plan["kind"] == "revise" else "a new skill: assume no prior knowledge of it",
+            "day": day, "of": len(days), "plan": plan,
+            "earlier_days": [f"Day {d['day']}: {d['title']}" for d in days if d["day"] < day][-20:],
+            "next_day": next((d["title"] for d in days if d["day"] == day + 1), "the end of the course"),
+            "dsa_today": [f"{p} ({pat})" for pat, p in dsa["today"]],
+            "dsa_today_is_revisit": dsa["revisit"],
+            "dsa_yesterday": [f"{p} ({pat})" for pat, p in dsa["yesterday"]],
+            "dsa_redo_this_week": [p for _, p in dsa["redo"]],
+            "dsa_pattern": dsa["pattern"],
         }
+        if plan["type"] == "review":
+            content["note"] = ("A review day: re-teach this week's ideas from a new angle, connect them, and quiz hard. "
+                               "No new NeetCode problems today: the reader redoes this week's from memory.")
+        code = source_files(plan, self.root)
+        if code:
+            content["applypilot_source"] = code
+            content["note"] = ("An 'own your ApplyPilot' day: teach from the real source below. Explain what each part "
+                               "does, why it was designed that way, the alternatives and their trade-offs, and the "
+                               "questions an interviewer would ask about it. Quote short pieces of the real code.")
+        return content
+
+    def write(self, day: int, previous: Callable[[int], Lesson | None] = lambda d: None) -> Lesson:
+        dsa = dsa_for(self.curriculum, day)
+        base = self.content(day)
+        schemas = {"LEARN": LearnPart, "PRACTICE": PracticePart, "REMEMBER": RememberPart}
+        parts: dict[str, BaseModel] = {}
         problems: list[str] = []
-        learn = practice = None
         for _ in range(2):
-            if problems:
-                content["fix_these"] = problems
-            if learn is None or any(not p.startswith("PRACTICE") for p in problems):
-                learn = self.call(self.system, json.dumps({**content, "write": "LEARN"}, ensure_ascii=False), LearnPart)
-            if practice is None or any(p.startswith("PRACTICE") for p in problems):
-                practice = self.call(self.system, json.dumps(
-                    {**content, "write": "PRACTICE", "today_sections": [x.heading for x in learn.sections]},
-                    ensure_ascii=False), PracticePart)
-            lesson = assemble(learn, practice)
+            redo = {p.split(":", 1)[0] for p in problems} & set(schemas)
+            for name, schema in schemas.items():
+                if name in parts and name not in redo:
+                    continue
+                content = {**base, "write": name}
+                if name != "LEARN" and "LEARN" in parts:
+                    content["today_sections"] = [s.heading for s in parts["LEARN"].sections]
+                mine = [p for p in problems if p.startswith(name)]
+                if mine:
+                    content["fix_these"] = mine
+                parts[name] = self.call(self.system, json.dumps(content, ensure_ascii=False), schema)
+            lesson = assemble(parts["LEARN"], parts["PRACTICE"], parts["REMEMBER"])
             clean_links(lesson, self.allowed)
-            problems = check(lesson, self.allowed)
+            problems = check(lesson, dsa, parts)
             if not problems:
-                return lesson
-        # A lesson with a small flaw still teaches; the flaws are listed at its end rather than losing the day.
-        lesson.recap.append("(Note from ApplyPilot's checks: " + "; ".join(problems) + ".)")
+                break
+        else:
+            # A lesson with a small flaw still teaches; the flaws are listed at its end rather than losing the day.
+            lesson.recap.append("(Note from ApplyPilot's checks: " + "; ".join(problems) + ".)")
+        lesson.spaced = spaced_review(day, previous)
         return lesson
 
 
