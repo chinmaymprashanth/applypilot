@@ -25,7 +25,8 @@ from pydantic import BaseModel, Field
 CURRICULUM = Path(__file__).with_name("curriculum.yaml")
 ROOT = Path(__file__).resolve().parent.parent.parent
 # Words per part (text only): together about 7,000-9,500 words, i.e. 18-25 pages with the diagrams and code.
-PART_WORDS = {"LEARN": (3000, 5000), "PRACTICE": (1400, 3000), "REMEMBER": (1100, 2500)}
+PART_WORDS = {"LEARN": (2400, 4500), "PRACTICE": (1100, 3000), "REMEMBER": (1000, 2500)}
+SOFT = "this part is"   # length problems: worth one rewrite, never worth losing the review
 SPACED_GAPS = (1, 3, 7, 14, 30)   # days back that come up again for review
 CODE_CHARS = 28000                # how much of ApplyPilot's source a deep-dive lesson may read
 
@@ -74,6 +75,15 @@ def dsa_for(curriculum: dict, day: int) -> dict:
     return {"today": today, "yesterday": sched.get(day - 1, []), "redo": week if not today else [],
             "revisit": bool(today) and done_before >= total,
             "pattern": today[0][0] if today else (week[-1][0] if week else "Big-O and problem-solving")}
+
+
+def principle_for(curriculum: dict, day: int) -> str | None:
+    """The Leadership Principle of the week, on the first day of each week (1, 8, 15 ...)."""
+    lps = curriculum.get("leadership_principles") or []
+    if (day - 1) % 7:
+        return None
+    week = (day - 1) // 7
+    return lps[week] if week < len(lps) else None
 
 
 def source_files(plan: dict, root: Path = ROOT, limit: int = CODE_CHARS) -> str:
@@ -184,6 +194,17 @@ class Link(BaseModel):
     url: str
 
 
+class Behavioral(BaseModel):
+    principle: str
+    in_plain_words: str = Field(description="what the principle means, 60-120 words, with a tech example")
+    what_they_probe: list[str] = Field(description="3-4 things interviewers listen for")
+    questions: list[str] = Field(description="3 real-style questions for this principle")
+    story_from_your_record: str = Field(description="a STAR outline (Situation, Task, Action, Result) built ONLY "
+                                                    "from true facts in the reader's record, with the parts only the "
+                                                    "reader can fill marked 'you add: ...'; 120-220 words")
+    mistakes: list[str] = Field(description="3 common mistakes candidates make with this principle")
+
+
 class Spaced(BaseModel):
     from_day: int
     question: str
@@ -215,7 +236,13 @@ class Lesson(BaseModel):
     glossary: list[Term]
     further_reading: list[Link]
     tomorrow: str
+    weak_spots: list[QA] = Field(default_factory=list)
+    your_questions: list[QA] = Field(default_factory=list)
+    behavioral: list[Behavioral] = Field(default_factory=list)
+    unseen: list[Hint] = Field(default_factory=list)
     spaced: list[Spaced] = Field(default_factory=list)   # added by code, not Claude
+    resolve: list[str] = Field(default_factory=list)     # stuck problems to re-solve today (code)
+    corrections: list[str] = Field(default_factory=list)  # minor fixes from the reviewer (code)
 
 
 # ---- what Claude fills in: three parts (one schema this size is too complex for strict outputs) ---------------
@@ -232,7 +259,7 @@ class Snippet(Code):
 class Part(BaseModel):
     heading: str
     level: str = Field(description="basic, intermediate or advanced")
-    text: str = Field(description="the teaching, 300-480 words, Markdown paragraphs and lists; plain words first, then "
+    text: str = Field(description="the teaching, 250-380 words, Markdown paragraphs and lists; plain words first, then "
                                   "the precise technical version; concrete travel or sports examples")
     analogy: str = Field(description="an everyday comparison in 1-3 sentences, or empty")
     try_it: str = Field(description="a 2-5 minute thing to try right now, or empty")
@@ -245,7 +272,7 @@ class LearnPart(BaseModel):
                                   "today's topic matter")
     why_it_matters: str = Field(description="under 140 words: why AI engineers and top companies care; how it's tested")
     you_already_know: str = Field(description="under 100 words: what this builds on (earlier days, the reader's record)")
-    sections: list[Part] = Field(description="7-8 sections, from basic to advanced; the last one or two go deep "
+    sections: list[Part] = Field(description="6-7 sections, from basic to advanced; the last one or two go deep "
                                              "enough for a strong-company interview")
     pictures: list[Pic] = Field(description="5-7 diagrams, each attached to a section; at least 2 different kinds")
     snippets: list[Snippet] = Field(description="3-5 code examples attached to sections, under 35 lines each")
@@ -264,6 +291,9 @@ class PracticePart(BaseModel):
     dsa_example: Solved = Field(description="a worked example of the pattern that is NOT one of today's problems")
     dsa_hints: list[Hint] = Field(description="one hint for each of today's problems, in order")
     yesterday: list[Solved] = Field(description="a full solution for each of yesterday's problems, in order")
+    unseen: list[Hint] = Field(description="ONLY on review days: exactly 2 well-known LeetCode problems that are NOT "
+                                           "in NeetCode 150 (exact LeetCode titles), on this week's patterns, for a "
+                                           "timed 25-minute unseen practice, each with a hint; otherwise empty")
 
 
 class RememberPart(BaseModel):
@@ -275,6 +305,12 @@ class RememberPart(BaseModel):
     glossary: list[Term] = Field(description="8-12 terms")
     further_reading: list[Link] = Field(description="3-5 links, ONLY from the allowed list")
     tomorrow: str = Field(description="one sentence teasing tomorrow's topic")
+    weak_spots: list[QA] = Field(description="2-4 short re-teach items (question + clear explanation) for the "
+                                             "reader's weak spots given in reader_weak_spots; empty when none")
+    behavioral: list[Behavioral] = Field(description="exactly one item when leadership_principle is given, "
+                                                     "otherwise empty")
+    your_questions: list[QA] = Field(description="a clear, complete answer (with a small example where it helps) to "
+                                                 "each question in reader_questions, in order; empty when none")
 
 
 SYSTEM = """You are a world-class teacher and a senior AI engineer who has hired engineers at top companies. You are
@@ -310,6 +346,9 @@ ALLOWED LINKS:
 {links}"""
 
 Call = Callable[[str, str, type], BaseModel]  # (system, content, schema) -> filled schema
+SCHEMAS = {"LEARN": LearnPart, "PRACTICE": PracticePart, "REMEMBER": RememberPart}
+# Which model writes each part: the cheapest model for flashcards and quizzes (the reviewer still checks them).
+PART_MODELS = {"LEARN": "claude-sonnet-5-5", "PRACTICE": "claude-sonnet-5-5", "REMEMBER": "claude-haiku-5-5"}
 
 
 def text_words(value) -> int:
@@ -353,7 +392,8 @@ def _codes(lesson: Lesson) -> list[tuple[str, Code]]:
             + [("PRACTICE", lesson.dsa_example.code)] + [("PRACTICE", y.code) for y in lesson.yesterday])
 
 
-def check(lesson: Lesson, dsa: dict, parts: dict[str, BaseModel] | None = None) -> list[str]:
+def check(lesson: Lesson, dsa: dict, parts: dict[str, BaseModel] | None = None, *, review_day: bool = False,
+          principle: str | None = None, neetcode: set[str] | None = None) -> list[str]:
     """Problems with a lesson, each tagged with the part that must be rewritten; empty when it may be sent."""
     for s in lesson.sections:
         s.level = s.level.strip().lower() if s.level.strip().lower() in LEVELS else "intermediate"
@@ -395,6 +435,17 @@ def check(lesson: Lesson, dsa: dict, parts: dict[str, BaseModel] | None = None) 
         problems.append("REMEMBER: write at least 8 flashcards")
     if len(lesson.would_you_use) < 3 or len(lesson.tricky) < 4:
         problems.append("REMEMBER: at least 3 'would you use it' scenarios and 4 tricky questions")
+    if review_day and len(lesson.unseen) != 2:
+        problems.append("PRACTICE: a review day needs exactly 2 unseen problems")
+    in_150 = [u.problem for u in lesson.unseen if u.problem.strip().lower() in {n.lower() for n in neetcode or set()}]
+    if in_150:
+        problems.append(f"PRACTICE: unseen problems must not be from NeetCode 150: {', '.join(in_150)}")
+    if not review_day and lesson.unseen:
+        lesson.unseen = []  # only review days get a timed unseen set
+    if principle and len(lesson.behavioral) != 1:
+        problems.append(f"REMEMBER: give exactly one behavioral item for '{principle}'")
+    if not principle and lesson.behavioral:
+        lesson.behavioral = []
     return problems
 
 
@@ -403,27 +454,31 @@ def clean_links(lesson: Lesson, allowed: set[str]) -> None:
     lesson.further_reading = [x for x in lesson.further_reading if x.url in allowed]
 
 
-def spaced_review(day: int, previous: Callable[[int], Lesson | None], per_day: int = 2) -> list[Spaced]:
-    """Flashcards from 1, 3, 7, 14 and 30 days ago, so each idea comes back just as it's being forgotten."""
+def spaced_review(day: int, previous: Callable[[int], Lesson | None], per_day: int = 2,
+                  prefer: set[int] | None = None) -> list[Spaced]:
+    """Flashcards from 1, 3, 7, 14 and 30 days ago, so each idea comes back just as it's being forgotten. Days
+    whose quiz you scored low on (prefer) come back with more cards."""
     out = []
     for gap in SPACED_GAPS:
         earlier = day - gap
+        per_day_here = per_day + 2 if earlier in (prefer or set()) else per_day
         if earlier < 1:
             continue
         lesson = previous(earlier)
         if lesson is None or not lesson.flashcards:
             continue
         cards = lesson.flashcards
-        for k in range(min(per_day, len(cards))):
-            card = cards[(day * 3 + k * 5) % len(cards)]  # a different pair each time a day comes back
+        for k in range(min(per_day_here, len(cards))):
+            card = cards[(day * 3 + k) % len(cards)]  # consecutive cards from a start that moves each day
             if card.question not in {s.question for s in out}:
                 out.append(Spaced(from_day=earlier, question=card.question, answer=card.answer))
     return out
 
 
 class LessonWriter:
-    def __init__(self, call: Call, record: str, curriculum: dict | None = None, root: Path = ROOT):
-        self.call, self.root = call, root
+    def __init__(self, call: Call, record: str, curriculum: dict | None = None, root: Path = ROOT,
+                 reviewer=None, run_code: bool = False):
+        self.call, self.root, self.reviewer, self.run_code = call, root, reviewer, run_code
         self.curriculum = curriculum or load_curriculum()
         self.allowed = set(self.curriculum.get("allowed_links") or [])
         goals = self.curriculum.get("goals") or {}
@@ -432,7 +487,7 @@ class LessonWriter:
                                     internship=goals.get("internship", ""), career=goals.get("career", ""),
                                     reader=self.curriculum.get("reader", ""))
 
-    def content(self, day: int) -> dict:
+    def content(self, day: int, weak: dict | None = None, questions: list[str] | None = None) -> dict:
         plan = day_plan(self.curriculum, day)
         dsa = dsa_for(self.curriculum, day)
         days = self.curriculum["days"]
@@ -445,7 +500,18 @@ class LessonWriter:
             "dsa_yesterday": [f"{p} ({pat})" for pat, p in dsa["yesterday"]],
             "dsa_redo_this_week": [p for _, p in dsa["redo"]],
             "dsa_pattern": dsa["pattern"],
+            "today_is_review_day": plan["type"] == "review",
         }
+        if weak:
+            content["reader_weak_spots"] = weak
+        if questions:
+            content["reader_questions"] = questions
+        principle = principle_for(self.curriculum, day)
+        if principle:
+            content["leadership_principle"] = principle
+        if principle or weak:
+            content["length_note"] = ("This lesson also carries a Leadership Principle section and/or a weak-spot "
+                                      "re-teach, so keep LEARN to 6 sections to stay within 25 pages.")
         if plan["type"] == "review":
             content["note"] = ("A review day: re-teach this week's ideas from a new angle, connect them, and quiz hard. "
                                "No new NeetCode problems today: the reader redoes this week's from memory.")
@@ -457,13 +523,39 @@ class LessonWriter:
                                "questions an interviewer would ask about it. Quote short pieces of the real code.")
         return content
 
-    def write(self, day: int, previous: Callable[[int], Lesson | None] = lambda d: None) -> Lesson:
+    def first_requests(self, day: int, feedback=None, today=None) -> dict[str, str]:
+        """The three parts' requests, for sending together (the overnight batch). Without LEARN's headings yet,
+        PRACTICE and REMEMBER follow the day's planned concepts."""
+        from datetime import date as _date
+
+        base = self._base(day, feedback, today or _date.today())
+        return {name: json.dumps({**base, "write": name}, ensure_ascii=False) for name in SCHEMAS}
+
+    def _base(self, day: int, feedback, today) -> dict:
+        titles = {d["day"]: d["title"] for d in self.curriculum["days"]}
+        weak = feedback.weak_spots(today, titles) if feedback else {}
+        asked = feedback.open_questions() if feedback else []
+        return self.content(day, weak, asked)
+
+    def write(self, day: int, previous: Callable[[int], Lesson | None] = lambda d: None, feedback=None,
+              today=None, parts: dict[str, BaseModel] | None = None) -> Lesson:
+        """Write, check, run the examples, review, and rewrite only what fails (at most 3 rounds in all).
+        parts: already-written parts (from the overnight batch); only missing or failing ones are written here."""
+        from datetime import date as _date
+
+        today = today or _date.today()
         dsa = dsa_for(self.curriculum, day)
-        base = self.content(day)
-        schemas = {"LEARN": LearnPart, "PRACTICE": PracticePart, "REMEMBER": RememberPart}
-        parts: dict[str, BaseModel] = {}
+        plan = day_plan(self.curriculum, day)
+        principle = principle_for(self.curriculum, day)
+        asked = feedback.open_questions() if feedback else []
+        base = self._base(day, feedback, today)
+        neetcode = {p for _, p in neetcode_order(self.curriculum)}
+        schemas = SCHEMAS
+        parts = dict(parts or {})
         problems: list[str] = []
-        for _ in range(2):
+        corrections: list[str] = []
+        reviewed = False
+        for attempt in range(3):
             redo = {p.split(":", 1)[0] for p in problems} & set(schemas)
             for name, schema in schemas.items():
                 if name in parts and name not in redo:
@@ -477,21 +569,46 @@ class LessonWriter:
                 parts[name] = self.call(self.system, json.dumps(content, ensure_ascii=False), schema)
             lesson = assemble(parts["LEARN"], parts["PRACTICE"], parts["REMEMBER"])
             clean_links(lesson, self.allowed)
-            problems = check(lesson, dsa, parts)
+            problems = check(lesson, dsa, parts, review_day=plan["type"] == "review", principle=principle,
+                             neetcode=neetcode)
+            if asked and len(lesson.your_questions) < len(asked):
+                problems.append(f"REMEMBER: answer all {len(asked)} questions in reader_questions")
+            problems = [p for p in problems if SOFT not in p]  # length is guided by the prompt, never paid to fix
+            hard = [p for p in problems if SOFT not in p]
+            if not hard and self.run_code:
+                from .quality import run_examples
+
+                hard = run_examples(lesson)
+            if not hard and self.reviewer is not None and not reviewed:
+                from .quality import review_text
+
+                reviewed = True
+                issues = self.reviewer(review_text(lesson)).issues
+                hard = [f"{i.part}: the reviewer found an error in {i.where}: {i.problem} Correct: {i.correction}"
+                        for i in issues if i.severity == "error"]
+                corrections = [f"{i.where}: {i.correction}" for i in issues if i.severity == "minor"]
+            problems = hard + [p for p in problems if SOFT in p]
             if not problems:
                 break
         else:
             # A lesson with a small flaw still teaches; the flaws are listed at its end rather than losing the day.
             lesson.recap.append("(Note from ApplyPilot's checks: " + "; ".join(problems) + ".)")
-        lesson.spaced = spaced_review(day, previous)
+        lesson.corrections = corrections
+        lesson.spaced = spaced_review(day, previous, prefer=feedback.low_score_days() if feedback else set())
+        lesson.resolve = feedback.resolve_today(today) if feedback else []
+        if feedback and lesson.your_questions:
+            feedback.mark_answered(asked, day)
         return lesson
 
 
-def claude_call(client, model: str) -> Call:
+def claude_call(client, model: str | None = None, models: dict[str, str] | None = None) -> Call:
+    """Claude for each part: models maps part names to models (PART_MODELS by default); model overrides all."""
     from ..llm import parse
 
+    by_schema = {SCHEMAS[k]: v for k, v in (models or PART_MODELS).items()}
+
     def call(system: str, content: str, schema: type) -> BaseModel:
-        return parse(client, model=model, schema=schema, system=system, content=content, max_tokens=16000,
-                     effort="medium", cache_system=True, step="daily lesson")
+        return parse(client, model=model or by_schema.get(schema, "claude-sonnet-5-5"), schema=schema, system=system,
+                     content=content, max_tokens=16000, effort="medium", cache_system=True, step="daily lesson")
 
     return call

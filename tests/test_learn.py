@@ -71,7 +71,9 @@ def practice_part(day: int = 2, **over) -> PracticePart:
                 build_check="Run `pytest` and see 5 passed.", decision_log=["Why a dict and not a list?"] * 3,
                 dsa_pattern=words(330), dsa_example=solved("Ransom Note"),
                 dsa_hints=[Hint(problem=p, hint="Count first.") for _, p in dsa["today"]],
-                yesterday=[solved(p) for _, p in dsa["yesterday"]])
+                yesterday=[solved(p) for _, p in dsa["yesterday"]],
+                unseen=[Hint(problem="Ransom Note", hint="Count letters."), Hint(problem="Isomorphic Strings", hint="Two maps.")]
+                if day % 7 == 0 else [])
     base.update(over)
     return PracticePart(**base)
 
@@ -86,7 +88,8 @@ def remember_part(**over) -> RememberPart:
         recap=["Hashing makes lookups O(1) on average."] * 6, glossary=[Term(term="Hash", meaning=words(12))] * 8,
         further_reading=[Link(title="Python tutorial", url="https://docs.python.org/3/tutorial/"),
                          Link(title="Made up", url="https://example.com/fake")],
-        tomorrow="Functions, closures and decorators.")
+        tomorrow="Functions, closures and decorators.", weak_spots=[], behavioral=[],
+        your_questions=[])
     base.update(over)
     return RememberPart(**base)
 
@@ -307,7 +310,7 @@ def test_morning_run_writes_with_earlier_lessons_and_emails_the_pdf():
     store.files["learning/ai-engineer-100/progress.json"] = b'{"sent": {"1": "2026-12-04"}}'
 
     class W:
-        def write(self, day, previous):
+        def write(self, day, previous, feedback=None, today=None, parts=None):
             calls.append((day, previous(1) is not None, previous(3)))
             return lesson(day)
 
@@ -324,7 +327,7 @@ def test_a_failed_send_keeps_the_day_and_reuses_the_written_lesson():
     store, written = FakeStore(), []
 
     class W:
-        def write(self, day, previous):
+        def write(self, day, previous, feedback=None, today=None, parts=None):
             written.append(day)
             return lesson(day)
 

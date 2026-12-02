@@ -87,13 +87,19 @@ table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-
     <div class="card"><h3>Today you'll build (by hand)</h3><p>{{ l.build_goal }}</p>
       <h3 style="margin-top:10px">DSA today · 1 hour</h3>
       {% if dsa.today %}<ul>{% for pat, p in dsa.today %}<li>{{ p }} <small>({{ pat }}{{ ", revisit" if dsa.revisit }})</small></li>{% endfor %}</ul>
-      {% else %}<p>No new problems: redo this week's from memory.</p>{% endif %}</div>
+      {% else %}<p>No new problems: redo this week's from memory, then the timed unseen set.</p>{% endif %}
+      {% if l.resolve %}<h3 style="margin-top:10px">Re-solve (you got stuck)</h3><ul>{% for p in l.resolve %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+      {% if l.behavioral %}<h3 style="margin-top:10px">Principle of the week</h3><p>{{ l.behavioral[0].principle }}</p>{% endif %}</div>
   </div>
   <div class="box hook" style="margin-top:0.18in"><b class="t">Picture this</b>{{ md(l.hook) }}</div>
 </section>
 
 <div class="box why"><b class="t">Why it matters</b>{{ md(l.why_it_matters) }}</div>
 <div class="box known"><b class="t">You already know</b>{{ md(l.you_already_know) }}</div>
+{% if l.weak_spots %}<div class="box" style="background:#fde8e8;border-left:5px solid #c81e1e"><b class="t" style="color:#c81e1e">Your weak spots, re-taught</b>
+{% for q in l.weak_spots %}<div class="qa"><div class="q">{{ mdi(q.question) }}</div>{{ md(q.answer) }}</div>{% endfor %}</div>{% endif %}
+{% if l.your_questions %}<div class="box" style="background:#e6f4ea;border-left:5px solid #137333"><b class="t" style="color:#137333">Your questions, answered</b>
+{% for q in l.your_questions %}<div class="qa"><div class="q">{{ mdi(q.question) }}</div>{{ md(q.answer) }}</div>{% endfor %}</div>{% endif %}
 
 <h2 class="part">Learn</h2>
 {% for s in l.sections %}
@@ -134,12 +140,25 @@ table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-
 {% if dsa.today %}<h3 style="margin:0.15in 0 0.06in">Your problems today (NeetCode 150, solve on LeetCode or neetcode.io/practice, no AI)</h3>
 {% for h in l.dsa_hints %}<div class="problem"><span class="num">{{ loop.index }}</span><b>{{ h.problem }}</b>{{ " · revisit: solve it again from scratch" if dsa.revisit }}<br><span style="color:#475569">Hint (only if stuck after 20 minutes): {{ mdi(h.hint) }}</span></div>{% endfor %}
 {% else %}<div class="problem"><b>Review day:</b> redo these from memory, timed (25 minutes each): {% for _, p in dsa.redo %}{{ p }}{{ ", " if not loop.last }}{% endfor %}.</div>{% endif %}
+{% if l.resolve %}<h3 style="margin:0.15in 0 0.06in">Re-solve today (you got stuck on these before)</h3>
+{% for p in l.resolve %}<div class="problem" style="border-color:#fecaca;background:#fff7ed"><b>{{ p }}</b>: from scratch, 25 minutes, no notes. Say in tonight's reply whether you solved it.</div>{% endfor %}{% endif %}
+{% if l.unseen %}<h3 style="margin:0.15in 0 0.06in">Timed unseen set (25 minutes each, like a real interview)</h3>
+{% for h in l.unseen %}<div class="problem" style="border-color:#ddd6fe;background:#f5f3ff"><span class="num">{{ loop.index }}</span><b>{{ h.problem }}</b> <small>(LeetCode)</small><br><span style="color:#475569">Hint (only after 25 minutes): {{ mdi(h.hint) }}</span></div>{% endfor %}{% endif %}
 {% if l.yesterday %}<h3 style="margin:0.2in 0 0.06in">Yesterday's problems, solved</h3>
 {% for y in l.yesterday %}<div style="margin-bottom:0.15in"><b>{{ y.problem }}</b>{{ md(y.approach) }}<div class="code"><pre class="solo">{{ y.code.code }}</pre></div><p><b>Complexity:</b> {{ y.complexity }}</p></div>{% endfor %}{% endif %}
 
 <h2 class="part part-break">Interview corner</h2>
 {% for q in l.interview_questions %}<div class="qa"><div class="q">{{ loop.index }}. {{ mdi(q.question) }}</div>{{ md(q.answer) }}</div>{% endfor %}
 
+{% for b in l.behavioral %}
+<h2 class="part" style="margin-top:0.3in">Leadership Principle of the week: {{ b.principle }}</h2>
+{{ md(b.in_plain_words) }}
+<div class="cards"><div class="card"><h3>What interviewers listen for</h3><ul>{% for x in b.what_they_probe %}<li>{{ mdi(x) }}</li>{% endfor %}</ul></div>
+<div class="card"><h3>Common mistakes</h3><ul>{% for x in b.mistakes %}<li>{{ mdi(x) }}</li>{% endfor %}</ul></div></div>
+<h3 style="margin:0.15in 0 0.06in">Questions they ask</h3><ol>{% for q in b.questions %}<li>{{ mdi(q) }}</li>{% endfor %}</ol>
+<div class="box why"><b class="t">Your story, from your own record (fill in the 'you add' parts)</b>{{ md(b.story_from_your_record) }}</div>
+<p>Write it out this weekend: run <code>python -m jobagent study</code> and choose "Write a STAR story" to get it critiqued and saved.</p>
+{% endfor %}
 <h2 class="part" style="margin-top:0.3in">Tricky questions</h2>
 <p>Answer each one out loud before you look at the back.</p>
 {% for q in l.tricky %}<div class="qa"><span class="num">{{ loop.index }}</span>{{ mdi(q.question) }}</div>{% endfor %}
@@ -157,6 +176,9 @@ table.compare td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; vertical-
 {% if l.further_reading %}<h3 style="margin:0.2in 0 0.08in">Go further</h3>
 <ul>{% for x in l.further_reading %}<li><a href="{{ x.url }}">{{ x.title }}</a> · {{ x.url }}</li>{% endfor %}</ul>{% endif %}
 <div class="tomorrow">Tomorrow: {{ mdi(l.tomorrow) }}</div>
+
+{% if l.corrections %}<div class="box" style="background:#f1f5f9;border-left:5px solid #475569;margin-top:0.25in"><b class="t" style="color:#334155">Corrections from the reviewer</b><ul>{% for c in l.corrections %}<li>{{ mdi(c) }}</li>{% endfor %}</ul></div>{% endif %}
+<div class="box why" style="margin-top:0.2in"><b class="t">Tonight: reply to the email</b>In your own words: what you understood, what you didn't, problems you solved or got stuck on, how many tricky questions you got right, what you want more of, and any questions. Tomorrow's lesson is written with it and answers your questions.</div>
 
 <h2 class="part part-break">Answers</h2>
 <div class="answers">

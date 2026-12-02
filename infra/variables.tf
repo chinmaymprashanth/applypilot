@@ -39,6 +39,17 @@ variable "lesson_minute" {
   default = 30
 }
 
+variable "lesson_submit_hour" {
+  description = "Hour the lesson is sent to the half-price batch (it's collected at lesson_hour)"
+  type        = number
+  default     = 1
+}
+
+variable "lesson_submit_minute" {
+  type    = number
+  default = 0
+}
+
 variable "backup_after_hours" {
   description = "The backup run starts this many hours later, only if the Spot run didn't finish"
   type        = number

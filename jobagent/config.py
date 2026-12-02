@@ -26,6 +26,8 @@ class Settings:
     # Web searches (tracing a job to the employer's site, company research for letters). Haiku reads the search
     # results at 1/20th of Sonnet's price; code still checks every link and fact against what the searches found.
     search_model: str = "claude-haiku-5-5"
+    # A stronger model that fact-checks each daily lesson and runs mock interviews.
+    review_model: str = "claude-opus-5-5"
     # Score through the Message Batches API: half price, takes minutes to an hour instead of seconds.
     use_batch: bool = True
     # Adzuna listings were mostly reposts or closed jobs and blocked from India, so it's off by default.

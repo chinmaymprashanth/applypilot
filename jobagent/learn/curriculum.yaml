@@ -1703,3 +1703,20 @@ allowed_links:
 - https://www.techinterviewhandbook.org/
 - https://www.thesportsdb.com/
 - https://www.typescriptlang.org/docs/handbook/intro.html
+# Amazon's Leadership Principles, one per week (on days 1, 8, 15 ... 92). Many companies probe the same behaviours,
+# so the STAR stories you build for these work everywhere. The last week groups the senior-level ones.
+leadership_principles:
+- Customer Obsession
+- Ownership
+- Dive Deep
+- Bias for Action
+- Deliver Results
+- Learn and Be Curious
+- Earn Trust
+- Insist on the Highest Standards
+- Invent and Simplify
+- Are Right, A Lot
+- Have Backbone; Disagree and Commit
+- Frugality
+- Think Big
+- Hire and Develop the Best; Strive to be Earth's Best Employer; Success and Scale Bring Broad Responsibility
